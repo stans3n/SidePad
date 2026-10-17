@@ -70,6 +70,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
             menu.addItem(.separator())
             add("Today", #selector(openToday), checked: controller.store.selection == .today)
             add("Tasks", #selector(openTasks), checked: controller.store.selection == .tasks)
+            add("Threads", #selector(openThreads), checked: controller.store.selection == .threads)
             add("ChatGPT", #selector(openChatGPT), checked: controller.store.selection == .web(WebItem.chatGPTID))
             menu.addItem(.separator())
             let dockLeft = menu.addItem(withTitle: "Dock to Left", action: #selector(dockLeft), keyEquivalent: "")
@@ -96,6 +97,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
     @objc private func togglePanel() { controller?.toggleVisibility(on: statusItem?.button?.window?.screen) }
     @objc private func openToday() { select(.today) }
     @objc private func openTasks() { select(.tasks) }
+    @objc private func openThreads() { select(.threads) }
     @objc private func openChatGPT() { select(.web(WebItem.chatGPTID)) }
     @objc private func dockLeft() { controller?.dock(to: .left) }
     @objc private func dockRight() { controller?.dock(to: .right) }
@@ -113,10 +115,10 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
     @objc private func showSettings() {
         guard let controller else { return }
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 470),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 650),
                                   styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             window.title = "Side Pad Settings"
-            window.contentView = NSHostingView(rootView: SettingsView(store: controller.store))
+            window.contentView = NSHostingView(rootView: SettingsView(store: controller.store, aiSettings: controller.aiSettings))
             window.center()
             settingsWindow = window
         }
@@ -125,7 +127,35 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.threadsCoordinator.cancel()
+        controller?.aiSettings.cancelTest()
         monitor?.stop()
         NSLog("Side Pad stopped")
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let controller, !controller.threadsViewState.drafts.isEmpty else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Save your Thread drafts before quitting?"
+        alert.informativeText = "Unsaved context is kept while you switch workspaces. Save it to Markdown to keep it after quitting."
+        alert.addButton(withTitle: "Save All")
+        alert.addButton(withTitle: "Keep Editing")
+        alert.addButton(withTitle: "Discard Drafts")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            do {
+                for id in Array(controller.threadsViewState.drafts.keys) {
+                    controller.threadsCoordinator.selectedThreadID = id
+                    try controller.threadsViewState.save(id, in: controller.threads)
+                }
+                return .terminateNow
+            } catch {
+                controller.threadsViewState.errorMessage = error.localizedDescription
+                select(.threads)
+                return .terminateCancel
+            }
+        case .alertThirdButtonReturn: return .terminateNow
+        default: return .terminateCancel
+        }
     }
 }

@@ -18,7 +18,7 @@ enum AutoHidePolicy: Equatable {
 }
 
 enum WorkspacePresentation {
-    case today, tasks, web
+    case today, tasks, threads, web
 
     var sizingPolicy: WorkspaceSizingPolicy {
         self == .today ? .contentFitted : .persistentUserSize
@@ -30,6 +30,7 @@ enum WorkspaceSizingPolicy { case contentFitted, persistentUserSize }
 enum WorkspaceSelection: Codable, Hashable {
     case today
     case tasks
+    case threads
     case web(UUID)
 }
 
@@ -38,6 +39,7 @@ extension WorkspaceSelection {
         switch self {
         case .today: .today
         case .tasks: .tasks
+        case .threads: .threads
         case .web: .web
         }
     }
@@ -50,6 +52,10 @@ struct TaskItem: Identifiable, Codable, Equatable {
     var createdAt = Date()
     var todayDate: Date?
     var sortOrder: Int
+    var threadID: UUID?
+    var parentTaskID: UUID?
+    var dueDate: Date?
+    var priority: Int?
 
     var isToday: Bool { todayDate.map(Calendar.current.isDateInToday) ?? false }
 }
@@ -83,6 +89,9 @@ private struct WorkspaceSnapshot: Codable {
     var todayHeightRatio: Double?
     var tasksHeightRatio: Double?
     var tasksSize: CGSize?
+    var threadsSize: CGSize?
+    var threadsHeightRatio: Double?
+    var lastThreads = false
     var todayWidth: CGFloat?
     var webSize: CGSize?
     var autoHide = true
@@ -97,7 +106,7 @@ private struct WorkspaceSnapshot: Codable {
     var chatGPTAutoSleep = false
 
     private enum CodingKeys: String, CodingKey {
-        case side, placement, floatingWindow, webHeightRatio, todayHeightRatio, tasksHeightRatio, tasksSize, todayWidth, webSize,
+        case side, placement, floatingWindow, webHeightRatio, todayHeightRatio, tasksHeightRatio, tasksSize, threadsSize, threadsHeightRatio, lastThreads, todayWidth, webSize,
              autoHide, defaultPage, lastSelection, hoverDelay, hideUntilExternalClick, tasks, websites, railWidthPreference,
              showCompletedToday, chatGPTAutoSleep
     }
@@ -111,6 +120,9 @@ private struct WorkspaceSnapshot: Codable {
         todayHeightRatio = try values.decodeIfPresent(Double.self, forKey: .todayHeightRatio)
         tasksHeightRatio = try values.decodeIfPresent(Double.self, forKey: .tasksHeightRatio)
         tasksSize = try values.decodeIfPresent(CGSize.self, forKey: .tasksSize)
+        threadsSize = try values.decodeIfPresent(CGSize.self, forKey: .threadsSize)
+        threadsHeightRatio = try values.decodeIfPresent(Double.self, forKey: .threadsHeightRatio)
+        lastThreads = try values.decodeIfPresent(Bool.self, forKey: .lastThreads) ?? false
         todayWidth = try values.decodeIfPresent(CGFloat.self, forKey: .todayWidth)
         webSize = try values.decodeIfPresent(CGSize.self, forKey: .webSize)
         autoHide = try values.decodeIfPresent(Bool.self, forKey: .autoHide) ?? true
@@ -136,6 +148,8 @@ final class WorkspaceStore: ObservableObject {
     @Published var todayHeightRatio: Double? { didSet { save() } }
     @Published var tasksHeightRatio: Double? { didSet { save() } }
     @Published var tasksSize: CGSize? { didSet { save() } }
+    @Published var threadsSize: CGSize? { didSet { save() } }
+    @Published var threadsHeightRatio: Double? { didSet { save() } }
     @Published var todayWidth: CGFloat? { didSet { save() } }
     @Published var webSize: CGSize? { didSet { save() } }
     @Published var autoHide: Bool { didSet { save() } }
@@ -168,6 +182,8 @@ final class WorkspaceStore: ObservableObject {
         todayHeightRatio = snapshot.todayHeightRatio
         tasksHeightRatio = snapshot.tasksHeightRatio
         tasksSize = snapshot.tasksSize
+        threadsSize = snapshot.threadsSize
+        threadsHeightRatio = snapshot.threadsHeightRatio
         todayWidth = snapshot.todayWidth
         webSize = snapshot.webSize
         autoHide = snapshot.autoHide
@@ -179,7 +195,7 @@ final class WorkspaceStore: ObservableObject {
         railWidthPreference = snapshot.railWidthPreference
         showCompletedToday = snapshot.showCompletedToday
         chatGPTAutoSleep = snapshot.chatGPTAutoSleep
-        let restored = snapshot.lastSelection
+        let restored: WorkspaceSelection = snapshot.lastThreads ? .threads : snapshot.lastSelection
         if snapshot.defaultPage == .lastOpened,
            case let .web(id) = restored,
            id != WebItem.chatGPTID && !snapshot.websites.contains(where: { $0.id == id }) {
@@ -220,11 +236,15 @@ final class WorkspaceStore: ObservableObject {
         snapshot.todayHeightRatio = todayHeightRatio
         snapshot.tasksHeightRatio = tasksHeightRatio
         snapshot.tasksSize = tasksSize
+        snapshot.threadsSize = threadsSize
+        snapshot.threadsHeightRatio = threadsHeightRatio
         snapshot.todayWidth = todayWidth
         snapshot.webSize = webSize
         snapshot.autoHide = autoHide
         snapshot.defaultPage = defaultPage
-        snapshot.lastSelection = selection
+        // Older SidePad builds must still decode their task snapshot after using Threads.
+        snapshot.lastSelection = selection == .threads ? .tasks : selection
+        snapshot.lastThreads = selection == .threads
         snapshot.hoverDelay = hoverDelay
         snapshot.hideUntilExternalClick = hideUntilExternalClick
         snapshot.tasks = tasks
@@ -255,6 +275,7 @@ final class WorkspaceStore: ObservableObject {
         switch presentation {
         case .today: todayHeightRatio
         case .tasks: tasksHeightRatio
+        case .threads: threadsHeightRatio
         case .web: webHeightRatio
         }
     }
@@ -262,6 +283,7 @@ final class WorkspaceStore: ObservableObject {
         switch presentation {
         case .today: todayWidth.map { CGSize(width: $0, height: 0) }
         case .tasks: tasksSize
+        case .threads: threadsSize
         case .web: webSize
         }
     }
@@ -272,6 +294,7 @@ final class WorkspaceStore: ObservableObject {
         switch presentation {
         case .today: break
         case .tasks: tasksSize = size
+        case .threads: threadsSize = size
         case .web: webSize = size
         }
     }
@@ -280,6 +303,7 @@ final class WorkspaceStore: ObservableObject {
         switch presentation {
         case .today: todayHeightRatio = clamped
         case .tasks: tasksHeightRatio = clamped
+        case .threads: threadsHeightRatio = clamped
         case .web: webHeightRatio = min(Double(WindowGeometry.maximumWebHeightRatio),
                                      max(Double(WindowGeometry.minimumWebHeightRatio), clamped))
         }
@@ -324,9 +348,88 @@ final class WorkspaceStore: ObservableObject {
         tasks[index].sortOrder = nextOrder()
     }
 
-    func deleteTask(_ id: UUID) { tasks.removeAll { $0.id == id } }
+    func deleteTask(_ id: UUID) { removeTasks(where: { $0.id == id }) }
 
-    func clearCompleted() { tasks.removeAll { $0.isCompleted } }
+    func clearCompleted() { removeTasks(where: { $0.isCompleted }) }
+
+    private func removeTasks(where predicate: (TaskItem) -> Bool) {
+        let original = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        var remaining = tasks.filter { !predicate($0) }
+        let keptIDs = Set(remaining.map(\.id))
+        for index in remaining.indices {
+            var parent = remaining[index].parentTaskID
+            var visited = Set<UUID>()
+            while let id = parent, !keptIDs.contains(id), visited.insert(id).inserted {
+                parent = original[id]?.parentTaskID
+            }
+            remaining[index].parentTaskID = parent.flatMap { keptIDs.contains($0) ? $0 : nil }
+        }
+        tasks = remaining
+    }
+
+    /// Threads uses the existing canonical task snapshot, including its ordering/completion fields.
+    func replaceTasks(_ records: [TaskItem]) throws {
+        try Self.validateTasks(records)
+        _ = try JSONEncoder().encode(records)
+        tasks = records
+    }
+
+    static func validateTasks(_ records: [TaskItem]) throws {
+        guard Set(records.map(\.id)).count == records.count else { throw TaskLinkError.invalid("Duplicate task ID.") }
+        let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        for record in records {
+            guard !record.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  record.priority.map({ (0...3).contains($0) }) ?? true,
+                  record.dueDate.map({ $0.timeIntervalSince1970.isFinite }) ?? true else {
+                throw TaskLinkError.invalid("Invalid task title, priority, or date.")
+            }
+            var seen: Set<UUID> = [record.id]
+            var parentID = record.parentTaskID
+            while let id = parentID {
+                guard seen.insert(id).inserted, let parent = byID[id], parent.threadID == record.threadID else {
+                    throw TaskLinkError.invalid("A subtask needs an existing parent in the same Thread; cycles are not allowed.")
+                }
+                parentID = parent.parentTaskID
+            }
+        }
+    }
+
+    func linkTask(_ id: UUID, to threadID: UUID?, parentTaskID: UUID? = nil) throws {
+        try replaceTasks(tasksLinking(id, to: threadID, parentTaskID: parentTaskID))
+    }
+
+    private func tasksLinking(_ id: UUID, to threadID: UUID?, parentTaskID: UUID?) throws -> [TaskItem] {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { throw TaskLinkError.invalid("Task no longer exists.") }
+        var updated = tasks
+        updated[index].threadID = threadID
+        updated[index].parentTaskID = parentTaskID
+        var descendants: Set<UUID> = [id]
+        var changed = true
+        while changed {
+            changed = false
+            for child in tasks where child.parentTaskID.map(descendants.contains) == true {
+                if descendants.insert(child.id).inserted { changed = true }
+            }
+        }
+        for index in updated.indices where descendants.contains(updated[index].id) { updated[index].threadID = threadID }
+        return updated
+    }
+
+    func editTask(_ id: UUID, threadID: UUID?, parentTaskID: UUID?, dueDate: Date?, priority: Int?) throws {
+        var updated = try tasksLinking(id, to: threadID, parentTaskID: parentTaskID)
+        guard let index = updated.firstIndex(where: { $0.id == id }) else { throw TaskLinkError.invalid("Task no longer exists.") }
+        updated[index].dueDate = dueDate
+        updated[index].priority = priority == 0 ? nil : priority
+        try replaceTasks(updated)
+    }
+
+    func updateTaskDetails(_ id: UUID, dueDate: Date?, priority: Int?) throws {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { throw TaskLinkError.invalid("Task no longer exists.") }
+        var updated = tasks
+        updated[index].dueDate = dueDate
+        updated[index].priority = priority == 0 ? nil : priority
+        try replaceTasks(updated)
+    }
 
     /// The same ordering path serves drag placement and the existing move menu.
     func placeTask(_ id: UUID, inToday: Bool, relativeTo targetID: UUID? = nil) {

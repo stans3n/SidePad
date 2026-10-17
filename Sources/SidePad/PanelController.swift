@@ -31,6 +31,10 @@ final class PanelController: NSObject, NSWindowDelegate {
     let panel: SidePadPanel
     let webContent: WebContent
     let store: WorkspaceStore
+    let threads: ThreadStore
+    let aiSettings: AISettingsStore
+    let threadsCoordinator: ThreadsCoordinator
+    let threadsViewState: ThreadsViewState
     private(set) var isShown = false
     private(set) var isAnimating = false
     private(set) var visibleFrame: NSRect = .zero
@@ -41,7 +45,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         if case .idle = dragPhase { return false }
         return true
     }
-    var panelInteractionActive: Bool { isMovingWindow || resizeStart != nil || isActionMenuPresented }
+    var panelInteractionActive: Bool { isMovingWindow || resizeStart != nil || isActionMenuPresented || panel.attachedSheet != nil }
     private(set) var isActionMenuPresented = false
     private var activeScreen: NSScreen?
     private var revealAnchorY: CGFloat?
@@ -55,8 +59,12 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var todayPreferredHeight: CGFloat?
     private var applyingWorkspaceFrame = false
 
-    init(loadPage: Bool = true, store: WorkspaceStore? = nil) {
+    init(loadPage: Bool = true, store: WorkspaceStore? = nil, threads: ThreadStore? = nil) {
         self.store = store ?? WorkspaceStore()
+        self.threads = threads ?? ThreadStore()
+        aiSettings = AISettingsStore()
+        threadsCoordinator = ThreadsCoordinator(workspace: self.store, threads: self.threads, settings: aiSettings)
+        threadsViewState = ThreadsViewState()
         webContent = WebContent(loadPage: false)
         panel = SidePadPanel(contentRect: .zero, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
         super.init()
@@ -83,6 +91,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         surface.layer?.borderWidth = 0.5
         surface.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
         let host = NSHostingView(rootView: WorkspaceView(store: self.store, webContent: webContent,
+            threads: self.threads, aiSettings: aiSettings, threadsCoordinator: threadsCoordinator,
+            threadsViewState: threadsViewState,
             hide: { [weak self] in self?.hideFromRail() },
             beginMove: { [weak self] in self?.beginMove(at: $0) },
             move: { [weak self] in self?.move(to: $0) },
@@ -162,6 +172,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             }
         }.store(in: &subscriptions)
         for publisher in [self.store.$tasksSize.eraseToAnyPublisher(),
+                          self.store.$threadsSize.eraseToAnyPublisher(),
                           self.store.$webSize.eraseToAnyPublisher()] {
             publisher.dropFirst().sink { [weak self] _ in
                 DispatchQueue.main.async {
@@ -172,6 +183,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             }.store(in: &subscriptions)
         }
         for publisher in [self.store.$todayHeightRatio.eraseToAnyPublisher(),
+                          self.store.$threadsHeightRatio.eraseToAnyPublisher(),
                           self.store.$tasksHeightRatio.eraseToAnyPublisher()] {
             publisher.dropFirst().sink { [weak self] _ in
                 DispatchQueue.main.async {

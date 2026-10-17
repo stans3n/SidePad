@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var store: WorkspaceStore
+    @ObservedObject var aiSettings: AISettingsStore
 
     var body: some View {
         Form {
@@ -48,8 +49,9 @@ struct SettingsView: View {
                 Button("Reset Web Height") { store.webSize = nil; store.webHeightRatio = nil }
                     .disabled(store.webHeightRatio == nil && store.webSize == nil)
             }
+            AISettingsView(settings: aiSettings)
         }
         .formStyle(.grouped)
-        .frame(width: 420, height: 470)
+        .frame(width: 480, height: 650)
     }
 }

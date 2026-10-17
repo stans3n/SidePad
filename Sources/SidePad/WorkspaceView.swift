@@ -14,9 +14,9 @@ enum RailMetrics {
     static let bottomActionPadding: CGFloat = 6
     static func requiredHeight(websiteCount: Int) -> CGFloat {
         let count = max(0, websiteCount)
-        // Four fixed controls, two dividers, the bottom action and every website icon.
-        return 2 * verticalPadding + bottomActionPadding + 5 * itemHeight
-            + 2 * (1 + 2 * dividerPadding) + 8 * itemSpacing
+        // Five fixed controls, two dividers, the bottom action and every website icon.
+        return 2 * verticalPadding + bottomActionPadding + 6 * itemHeight
+            + 2 * (1 + 2 * dividerPadding) + 9 * itemSpacing
             + CGFloat(count) * itemHeight + CGFloat(max(0, count - 1)) * itemSpacing
     }
     static func width(_ preference: RailWidthPreference) -> CGFloat {
@@ -251,6 +251,10 @@ enum WebsiteRailAction: Equatable {
 struct WorkspaceView: View {
     @ObservedObject var store: WorkspaceStore
     @ObservedObject var webContent: WebContent
+    @ObservedObject var threads: ThreadStore
+    @ObservedObject var aiSettings: AISettingsStore
+    @ObservedObject var threadsCoordinator: ThreadsCoordinator
+    @ObservedObject var threadsViewState: ThreadsViewState
     let hide: () -> Void
     let beginMove: (NSPoint) -> Void
     let move: (NSPoint) -> Void
@@ -314,6 +318,12 @@ struct WorkspaceView: View {
                     .foregroundStyle(.secondary)
                     .padding(.leading, 17)
                     .allowsHitTesting(false)
+            } else if store.selection == .threads {
+                Text("Threads")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 12)
+                    .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .trailing) {
@@ -367,6 +377,9 @@ struct WorkspaceView: View {
             switch store.selection {
             case .today: TodayView(store: store, preferredHeight: preferredTodayHeight)
             case .tasks: TasksView(store: store)
+            case .threads:
+                ThreadsView(workspace: store, threads: threads, settings: aiSettings,
+                            coordinator: threadsCoordinator, viewState: threadsViewState)
             case let .web(id):
                 if let item = store.webItem(id: id) {
                     WebWorkspaceView(item: item, webContent: webContent)
@@ -396,6 +409,7 @@ struct WorkspaceView: View {
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             railButton("checkmark.circle", label: "Today", selected: store.selection == .today) { store.selection = .today }
             railButton("list.bullet", label: "Tasks", selected: store.selection == .tasks) { store.selection = .tasks }
+            railButton("point.3.connected.trianglepath.dotted", label: "Threads", selected: store.selection == .threads) { store.selection = .threads }
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             ScrollView {
                 VStack(spacing: RailMetrics.itemSpacing) {
@@ -550,9 +564,11 @@ struct AddTaskView: View {
     }
 }
 
-private struct TaskRow: View {
+struct TaskRow: View {
     let task: TaskItem
     @ObservedObject var store: WorkspaceStore
+    var addSubtask: (() -> Void)? = nil
+    var editDetails: (() -> Void)? = nil
     @State private var editing = false
     @State private var title = ""
     @FocusState private var titleFocused: Bool
@@ -593,6 +609,8 @@ private struct TaskRow: View {
             }
             Menu {
                 Button("Edit") { beginEditing() }
+                if let addSubtask { Button("Add Subtask", action: addSubtask) }
+                if let editDetails { Button("Task Details…", action: editDetails) }
                 Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
                 Button("Move Up") { store.moveTask(task.id, by: -1) }
                 Button("Move Down") { store.moveTask(task.id, by: 1) }
@@ -611,6 +629,8 @@ private struct TaskRow: View {
         .padding(.vertical, TaskLayout.rowPadding)
         .contextMenu {
             Button("Edit") { beginEditing() }
+            if let addSubtask { Button("Add Subtask", action: addSubtask) }
+            if let editDetails { Button("Task Details…", action: editDetails) }
             Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
             Button("Move Up") { store.moveTask(task.id, by: -1) }
             Button("Move Down") { store.moveTask(task.id, by: 1) }

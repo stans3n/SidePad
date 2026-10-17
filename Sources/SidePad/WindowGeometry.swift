@@ -35,6 +35,9 @@ enum WindowGeometry {
         case .tasks:
             height = savedSize?.height ?? heightRatio.map { usable.height * CGFloat($0) }
                 ?? min(usable.height, min(680, max(440, usable.height * 0.62)))
+        case .threads:
+            height = savedSize?.height ?? heightRatio.map { usable.height * CGFloat($0) }
+                ?? min(usable.height, min(760, max(560, usable.height * 0.75)))
         case .web:
             let ratio = min(maximumWebHeightRatio, max(minimumWebHeightRatio,
                 CGFloat(heightRatio ?? Double(defaultWebHeightRatio))))

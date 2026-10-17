@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "SidePad", targets: ["SidePad"])],
     targets: [
-        .executableTarget(name: "SidePad", linkerSettings: [
+        .executableTarget(name: "SidePad", resources: [.process("Resources/AI")], linkerSettings: [
             .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
                           "-Xlinker", "__info_plist", "-Xlinker", "\(root)/Info.plist"])
         ]),
