@@ -34,3 +34,11 @@ The executable and SwiftPM module are `SidePad`, with bundle identifier `local.S
 ## Verification
 
 `sh scripts/test.sh` checks task persistence, placement state, workspace size isolation, Today height caps, docking targets, auto-hide policy scope, rail mapping, website state, legacy data decoding, and panel lifecycle. Panel movement/resizing, pointer cursors, actual drag-and-drop feedback, popover appearance and focus, WebKit navigation/login and memory release, and external display behavior require a logged-in graphical session. Display-dependent tests skip their live assertions when WindowServer is unavailable.
+
+## Threads prototype branch
+
+The `feature/threads-ai-prototype` worktree adds Markdown project memory, nested Threads/tasks, Quick Capture, DeepSeek settings with Keychain storage, offline capture and a capability-gated Codex CLI adapter. Existing task storage and the single-panel/WebKit architecture are retained.
+
+Build a local app with `sh scripts/build-threads-app.sh`, then open `.build/SidePad Threads.app`. Run one SidePad instance at a time. The Threads rail icon opens the workspace; configure a key under Settings > AI Providers or select offline mode.
+
+See [Markdown editing and recovery](docs/threads/MARKDOWN_SCHEMA.md). The installed Codex CLI currently fails the required tool-isolation capability check; its live parsing is not verified.

@@ -123,7 +123,9 @@ struct SidePadTests {
     @Test func testPanelAndWebViewSurviveRepeatedShowHide() throws {
         do {
             _ = NSApplication.shared
-            let controller = PanelController(loadPage: false, store: WorkspaceStore(defaults: UserDefaults(suiteName: UUID().uuidString)!))
+            let threadDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("SidePadPanelTests-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: threadDirectory) }
+            let controller = PanelController(loadPage: false, store: WorkspaceStore(defaults: UserDefaults(suiteName: UUID().uuidString)!), threads: ThreadStore(directory: threadDirectory))
             let panel = controller.panel
             controller.store.selection = .web(WebItem.chatGPTID)
             let webView = controller.webContent.webView
@@ -560,7 +562,9 @@ struct SidePadTests {
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let store = WorkspaceStore(defaults: defaults)
-        let controller = PanelController(loadPage: false, store: store)
+        let threadDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("SidePadPanelTests-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: threadDirectory) }
+        let controller = PanelController(loadPage: false, store: store, threads: ThreadStore(directory: threadDirectory))
         let placement = store.placement
         let delay = store.hoverDelay
         controller.setActionMenuPresented(true)
@@ -602,7 +606,9 @@ struct SidePadTests {
         }
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let store = WorkspaceStore(defaults: defaults)
-        let controller = PanelController(loadPage: false, store: store)
+        let threadDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("SidePadPanelTests-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: threadDirectory) }
+        let controller = PanelController(loadPage: false, store: store, threads: ThreadStore(directory: threadDirectory))
         let monitor = EdgeTriggerMonitor(controller: controller)
         monitor.start()
         #expect(monitor.isMonitoring)
@@ -629,7 +635,9 @@ struct SidePadTests {
         }
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let store = WorkspaceStore(defaults: defaults)
-        let controller = PanelController(loadPage: false, store: store)
+        let threadDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("SidePadPanelTests-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: threadDirectory) }
+        let controller = PanelController(loadPage: false, store: store, threads: ThreadStore(directory: threadDirectory))
         controller.show(on: screen, animated: false)
         let todayHeight = controller.panel.frame.height
         store.selection = .tasks
@@ -693,7 +701,9 @@ struct SidePadTests {
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let store = WorkspaceStore(defaults: defaults)
-        let controller = PanelController(loadPage: false, store: store)
+        let threadDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("SidePadPanelTests-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: threadDirectory) }
+        let controller = PanelController(loadPage: false, store: store, threads: ThreadStore(directory: threadDirectory))
         controller.show(on: screen, animated: false)
         let start = controller.panel.frame
         let resizedWidth = min(screen.visibleFrame.width, start.width + 55)
