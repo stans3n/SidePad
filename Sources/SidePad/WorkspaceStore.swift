@@ -17,7 +17,7 @@ enum AutoHidePolicy: Equatable {
     case untilExternalClick
 }
 
-enum WorkspacePresentation {
+enum WorkspacePresentation: Hashable {
     case today, tasks, web
 
     var sizingPolicy: WorkspaceSizingPolicy {
@@ -151,6 +151,9 @@ final class WorkspaceStore: ObservableObject {
     @Published var draggedTaskID: UUID? = nil
     @Published var hoveredTaskSection: Bool? = nil
     @Published var hoveredTaskID: UUID? = nil
+    // Drafts survive workspace switches, but are never added as tasks on focus loss.
+    @Published var todayEntryDraft = ""
+    @Published var inboxEntryDraft = ""
     @Published private(set) var currentDay = Calendar.current.startOfDay(for: Date())
     private var midnightTimer: Timer?
 
@@ -267,12 +270,15 @@ final class WorkspaceStore: ObservableObject {
     }
     func setSize(_ size: CGSize, for presentation: WorkspacePresentation) {
         guard size.width.isFinite, size.width > 0 else { return }
-        if presentation == .today { todayWidth = size.width; return }
+        if presentation == .today {
+            if todayWidth != size.width { todayWidth = size.width }
+            return
+        }
         guard size.height.isFinite, size.height > 0 else { return }
         switch presentation {
         case .today: break
-        case .tasks: tasksSize = size
-        case .web: webSize = size
+        case .tasks: if tasksSize != size { tasksSize = size }
+        case .web: if webSize != size { webSize = size }
         }
     }
     func setHeightRatio(_ ratio: Double, for presentation: WorkspacePresentation) {
