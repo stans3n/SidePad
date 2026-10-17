@@ -1,0 +1,411 @@
+import AppKit
+import Combine
+
+enum DockEdge: String, Codable, CaseIterable { case left, right }
+enum WindowPlacement: Codable, Equatable {
+    case docked(edge: DockEdge)
+    case floating
+}
+struct FloatingWindowState: Codable, Equatable {
+    var frame: CGRect
+    var screenIdentifier: String?
+}
+enum DefaultPage: String, Codable, CaseIterable { case today, lastOpened }
+enum RailWidthPreference: String, Codable, CaseIterable { case minimal, compact, standard }
+enum AutoHidePolicy: Equatable {
+    case delayed(TimeInterval)
+    case untilExternalClick
+}
+
+enum WorkspacePresentation {
+    case today, tasks, web
+
+    var sizingPolicy: WorkspaceSizingPolicy {
+        self == .today ? .contentFitted : .persistentUserSize
+    }
+}
+
+enum WorkspaceSizingPolicy { case contentFitted, persistentUserSize }
+
+enum WorkspaceSelection: Codable, Hashable {
+    case today
+    case tasks
+    case web(UUID)
+}
+
+extension WorkspaceSelection {
+    var presentation: WorkspacePresentation {
+        switch self {
+        case .today: .today
+        case .tasks: .tasks
+        case .web: .web
+        }
+    }
+}
+
+struct TaskItem: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var title: String
+    var isCompleted = false
+    var createdAt = Date()
+    var todayDate: Date?
+    var sortOrder: Int
+
+    var isToday: Bool { todayDate.map(Calendar.current.isDateInToday) ?? false }
+}
+
+struct WebItem: Identifiable, Codable, Equatable {
+    static let chatGPTID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    static let chatGPT = WebItem(id: chatGPTID, name: "ChatGPT", url: URL(string: "https://chatgpt.com/")!)
+    var id = UUID()
+    var name: String
+    var url: URL
+    var autoSleepWhenInactive = false
+
+    private enum CodingKeys: String, CodingKey { case id, name, url, autoSleepWhenInactive }
+    init(id: UUID = UUID(), name: String, url: URL, autoSleepWhenInactive: Bool = false) {
+        self.id = id; self.name = name; self.url = url; self.autoSleepWhenInactive = autoSleepWhenInactive
+    }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        url = try values.decode(URL.self, forKey: .url)
+        autoSleepWhenInactive = try values.decodeIfPresent(Bool.self, forKey: .autoSleepWhenInactive) ?? false
+    }
+}
+
+private struct WorkspaceSnapshot: Codable {
+    var side: DockEdge = .right
+    var placement: WindowPlacement = .docked(edge: .right)
+    var floatingWindow: FloatingWindowState?
+    var webHeightRatio: Double?
+    var todayHeightRatio: Double?
+    var tasksHeightRatio: Double?
+    var tasksSize: CGSize?
+    var todayWidth: CGFloat?
+    var webSize: CGSize?
+    var autoHide = true
+    var defaultPage: DefaultPage = .today
+    var lastSelection: WorkspaceSelection = .today
+    var hoverDelay = 0.35
+    var hideUntilExternalClick = false
+    var tasks: [TaskItem] = []
+    var websites: [WebItem] = []
+    var railWidthPreference: RailWidthPreference = .standard
+    var showCompletedToday = true
+    var chatGPTAutoSleep = false
+
+    private enum CodingKeys: String, CodingKey {
+        case side, placement, floatingWindow, webHeightRatio, todayHeightRatio, tasksHeightRatio, tasksSize, todayWidth, webSize,
+             autoHide, defaultPage, lastSelection, hoverDelay, hideUntilExternalClick, tasks, websites, railWidthPreference,
+             showCompletedToday, chatGPTAutoSleep
+    }
+    init() {}
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        side = try values.decodeIfPresent(DockEdge.self, forKey: .side) ?? .right
+        placement = try values.decodeIfPresent(WindowPlacement.self, forKey: .placement) ?? .docked(edge: side)
+        floatingWindow = try values.decodeIfPresent(FloatingWindowState.self, forKey: .floatingWindow)
+        webHeightRatio = try values.decodeIfPresent(Double.self, forKey: .webHeightRatio)
+        todayHeightRatio = try values.decodeIfPresent(Double.self, forKey: .todayHeightRatio)
+        tasksHeightRatio = try values.decodeIfPresent(Double.self, forKey: .tasksHeightRatio)
+        tasksSize = try values.decodeIfPresent(CGSize.self, forKey: .tasksSize)
+        todayWidth = try values.decodeIfPresent(CGFloat.self, forKey: .todayWidth)
+        webSize = try values.decodeIfPresent(CGSize.self, forKey: .webSize)
+        autoHide = try values.decodeIfPresent(Bool.self, forKey: .autoHide) ?? true
+        defaultPage = try values.decodeIfPresent(DefaultPage.self, forKey: .defaultPage) ?? .today
+        lastSelection = try values.decodeIfPresent(WorkspaceSelection.self, forKey: .lastSelection) ?? .today
+        hoverDelay = try values.decodeIfPresent(Double.self, forKey: .hoverDelay) ?? 0.35
+        hideUntilExternalClick = try values.decodeIfPresent(Bool.self, forKey: .hideUntilExternalClick) ?? false
+        tasks = try values.decodeIfPresent([TaskItem].self, forKey: .tasks) ?? []
+        websites = try values.decodeIfPresent([WebItem].self, forKey: .websites) ?? []
+        railWidthPreference = try values.decodeIfPresent(RailWidthPreference.self, forKey: .railWidthPreference) ?? .standard
+        showCompletedToday = try values.decodeIfPresent(Bool.self, forKey: .showCompletedToday) ?? true
+        chatGPTAutoSleep = try values.decodeIfPresent(Bool.self, forKey: .chatGPTAutoSleep) ?? false
+    }
+}
+
+@MainActor
+final class WorkspaceStore: ObservableObject {
+    private static let key = "SidePad.workspace.v4"
+    @Published var side: DockEdge { didSet { save() } }
+    @Published var placement: WindowPlacement { didSet { save() } }
+    @Published var floatingWindow: FloatingWindowState? { didSet { save() } }
+    @Published var webHeightRatio: Double? { didSet { save() } }
+    @Published var todayHeightRatio: Double? { didSet { save() } }
+    @Published var tasksHeightRatio: Double? { didSet { save() } }
+    @Published var tasksSize: CGSize? { didSet { save() } }
+    @Published var todayWidth: CGFloat? { didSet { save() } }
+    @Published var webSize: CGSize? { didSet { save() } }
+    @Published var autoHide: Bool { didSet { save() } }
+    @Published var defaultPage: DefaultPage { didSet { save() } }
+    @Published var hoverDelay: Double { didSet { save() } }
+    @Published var hideUntilExternalClick: Bool { didSet { save() } }
+    @Published var selection: WorkspaceSelection { didSet { save() } }
+    @Published var railWidthPreference: RailWidthPreference { didSet { save() } }
+    @Published var showCompletedToday: Bool { didSet { save() } }
+    @Published var chatGPTAutoSleep: Bool { didSet { save() } }
+    @Published private(set) var tasks: [TaskItem] { didSet { save() } }
+    @Published private(set) var websites: [WebItem] { didSet { save() } }
+    @Published var draggedTaskID: UUID? = nil
+    @Published var hoveredTaskSection: Bool? = nil
+    @Published var hoveredTaskID: UUID? = nil
+    @Published private(set) var currentDay = Calendar.current.startOfDay(for: Date())
+    private var midnightTimer: Timer?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let snapshot = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(WorkspaceSnapshot.self, from: $0) } ?? WorkspaceSnapshot()
+        if case let .docked(edge) = snapshot.placement { side = edge }
+        else { side = snapshot.side }
+        placement = snapshot.placement
+        floatingWindow = snapshot.floatingWindow
+        webHeightRatio = snapshot.webHeightRatio.map {
+            min(Double(WindowGeometry.maximumWebHeightRatio),
+                max(Double(WindowGeometry.minimumWebHeightRatio), $0))
+        }
+        todayHeightRatio = snapshot.todayHeightRatio
+        tasksHeightRatio = snapshot.tasksHeightRatio
+        tasksSize = snapshot.tasksSize
+        todayWidth = snapshot.todayWidth
+        webSize = snapshot.webSize
+        autoHide = snapshot.autoHide
+        defaultPage = snapshot.defaultPage
+        hoverDelay = min(1.5, max(0, snapshot.hoverDelay))
+        hideUntilExternalClick = snapshot.hideUntilExternalClick
+        tasks = snapshot.tasks
+        websites = snapshot.websites.filter { $0.id != WebItem.chatGPTID }
+        railWidthPreference = snapshot.railWidthPreference
+        showCompletedToday = snapshot.showCompletedToday
+        chatGPTAutoSleep = snapshot.chatGPTAutoSleep
+        let restored = snapshot.lastSelection
+        if snapshot.defaultPage == .lastOpened,
+           case let .web(id) = restored,
+           id != WebItem.chatGPTID && !snapshot.websites.contains(where: { $0.id == id }) {
+            selection = .today
+        } else {
+            selection = snapshot.defaultPage == .today ? .today : restored
+        }
+        scheduleDayChange()
+    }
+
+    deinit { midnightTimer?.invalidate() }
+
+    private let defaults: UserDefaults
+
+    private func scheduleDayChange() {
+        guard let midnight = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 0, minute: 0),
+                                                       matchingPolicy: .nextTime) else { return }
+        let timer = Timer(timeInterval: max(1, midnight.timeIntervalSinceNow), repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.currentDay = Calendar.current.startOfDay(for: Date())
+                self?.scheduleDayChange()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        midnightTimer = timer
+    }
+
+    private func save() {
+        let clampedWebHeight = webHeightRatio.map {
+            min(Double(WindowGeometry.maximumWebHeightRatio),
+                max(Double(WindowGeometry.minimumWebHeightRatio), $0))
+        }
+        var snapshot = WorkspaceSnapshot()
+        snapshot.side = side
+        snapshot.placement = placement
+        snapshot.floatingWindow = floatingWindow
+        snapshot.webHeightRatio = clampedWebHeight
+        snapshot.todayHeightRatio = todayHeightRatio
+        snapshot.tasksHeightRatio = tasksHeightRatio
+        snapshot.tasksSize = tasksSize
+        snapshot.todayWidth = todayWidth
+        snapshot.webSize = webSize
+        snapshot.autoHide = autoHide
+        snapshot.defaultPage = defaultPage
+        snapshot.lastSelection = selection
+        snapshot.hoverDelay = hoverDelay
+        snapshot.hideUntilExternalClick = hideUntilExternalClick
+        snapshot.tasks = tasks
+        snapshot.websites = websites
+        snapshot.railWidthPreference = railWidthPreference
+        snapshot.showCompletedToday = showCompletedToday
+        snapshot.chatGPTAutoSleep = chatGPTAutoSleep
+        if let data = try? JSONEncoder().encode(snapshot) { defaults.set(data, forKey: Self.key) }
+    }
+
+    var webItems: [WebItem] {
+        var chatGPT = WebItem.chatGPT
+        chatGPT.autoSleepWhenInactive = chatGPTAutoSleep
+        return [chatGPT] + websites
+    }
+    func webItem(id: UUID) -> WebItem? { webItems.first { $0.id == id } }
+    var activeWebsiteTitle: String {
+        guard case let .web(id) = selection, let item = webItem(id: id) else { return "Web" }
+        let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        if let host = item.url.host, !host.isEmpty { return host }
+        return "Web"
+    }
+    var autoHidePolicy: AutoHidePolicy {
+        hideUntilExternalClick ? .untilExternalClick : .delayed(hoverDelay)
+    }
+    func heightRatio(for presentation: WorkspacePresentation) -> Double? {
+        switch presentation {
+        case .today: todayHeightRatio
+        case .tasks: tasksHeightRatio
+        case .web: webHeightRatio
+        }
+    }
+    func size(for presentation: WorkspacePresentation) -> CGSize? {
+        switch presentation {
+        case .today: todayWidth.map { CGSize(width: $0, height: 0) }
+        case .tasks: tasksSize
+        case .web: webSize
+        }
+    }
+    func setSize(_ size: CGSize, for presentation: WorkspacePresentation) {
+        guard size.width.isFinite, size.width > 0 else { return }
+        if presentation == .today { todayWidth = size.width; return }
+        guard size.height.isFinite, size.height > 0 else { return }
+        switch presentation {
+        case .today: break
+        case .tasks: tasksSize = size
+        case .web: webSize = size
+        }
+    }
+    func setHeightRatio(_ ratio: Double, for presentation: WorkspacePresentation) {
+        let clamped = min(1, max(0.25, ratio))
+        switch presentation {
+        case .today: todayHeightRatio = clamped
+        case .tasks: tasksHeightRatio = clamped
+        case .web: webHeightRatio = min(Double(WindowGeometry.maximumWebHeightRatio),
+                                     max(Double(WindowGeometry.minimumWebHeightRatio), clamped))
+        }
+    }
+    func setAutoSleep(_ id: UUID, enabled: Bool) {
+        if id == WebItem.chatGPTID { chatGPTAutoSleep = enabled; return }
+        guard let index = websites.firstIndex(where: { $0.id == id }) else { return }
+        websites[index].autoSleepWhenInactive = enabled
+    }
+
+    var todayTasks: [TaskItem] { tasks.filter { !$0.isCompleted && $0.isToday }.sorted { $0.sortOrder < $1.sortOrder } }
+    var todayPageTasks: [TaskItem] {
+        tasks.filter { $0.isToday && (showCompletedToday || !$0.isCompleted) }.sorted {
+            if $0.isCompleted != $1.isCompleted { return !$0.isCompleted }
+            return $0.sortOrder < $1.sortOrder
+        }
+    }
+    var inboxTasks: [TaskItem] { tasks.filter { !$0.isCompleted && !$0.isToday }.sorted { $0.sortOrder < $1.sortOrder } }
+    var completedTasks: [TaskItem] { tasks.filter(\.isCompleted).sorted { $0.sortOrder < $1.sortOrder } }
+
+    func addTask(_ title: String, toToday: Bool) {
+        let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        tasks.append(TaskItem(title: value, todayDate: toToday ? Date() : nil, sortOrder: nextOrder()))
+    }
+
+    func updateTask(_ id: UUID, title: String) {
+        let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[index].title = value
+    }
+
+    func toggleCompleted(_ id: UUID) {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[index].isCompleted.toggle()
+    }
+
+    func setToday(_ id: UUID, _ enabled: Bool) {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        if !tasks[index].isCompleted { placeTask(id, inToday: enabled); return }
+        tasks[index].todayDate = enabled ? Date() : nil
+        tasks[index].sortOrder = nextOrder()
+    }
+
+    func deleteTask(_ id: UUID) { tasks.removeAll { $0.id == id } }
+
+    func clearCompleted() { tasks.removeAll { $0.isCompleted } }
+
+    /// The same ordering path serves drag placement and the existing move menu.
+    func placeTask(_ id: UUID, inToday: Bool, relativeTo targetID: UUID? = nil) {
+        guard targetID != id,
+              let source = tasks.first(where: { $0.id == id }), !source.isCompleted else { return }
+        let current = inToday ? todayTasks : inboxTasks
+        guard targetID == nil || current.contains(where: { $0.id == targetID }) else { return }
+        let sourceIndex = current.firstIndex(where: { $0.id == id })
+        var ordered = current.map(\.id).filter { $0 != id }
+        if let targetID, let targetIndex = ordered.firstIndex(of: targetID) {
+            let after = sourceIndex.map { $0 < (current.firstIndex(where: { $0.id == targetID }) ?? 0) } ?? false
+            ordered.insert(id, at: targetIndex + (after ? 1 : 0))
+        } else {
+            ordered.append(id)
+        }
+        let start = nextOrder()
+        var updated = tasks
+        guard let index = updated.firstIndex(where: { $0.id == id }) else { return }
+        updated[index].todayDate = inToday ? Date() : nil
+        // Use fresh global orders so every section remains stable after a move or restart.
+        for (offset, taskID) in ordered.enumerated() {
+            if let taskIndex = updated.firstIndex(where: { $0.id == taskID }) {
+                updated[taskIndex].sortOrder = start + offset
+            }
+        }
+        draggedTaskID = nil
+        hoveredTaskSection = nil
+        hoveredTaskID = nil
+        tasks = updated
+    }
+
+    func moveTask(_ id: UUID, by offset: Int) {
+        guard let item = tasks.first(where: { $0.id == id }) else { return }
+        let section = item.isCompleted ? completedTasks : (item.isToday ? todayTasks : inboxTasks)
+        guard let source = section.firstIndex(where: { $0.id == id }),
+              section.indices.contains(source + offset) else { return }
+        if !item.isCompleted {
+            placeTask(id, inToday: item.isToday, relativeTo: section[source + offset].id)
+        } else {
+            let otherID = section[source + offset].id
+            guard let first = tasks.firstIndex(where: { $0.id == id }),
+                  let second = tasks.firstIndex(where: { $0.id == otherID }) else { return }
+            let order = tasks[first].sortOrder
+            tasks[first].sortOrder = tasks[second].sortOrder
+            tasks[second].sortOrder = order
+        }
+    }
+
+    func addWebsite(name: String, urlText: String) -> String? {
+        guard let url = Self.websiteURL(urlText) else { return "Enter a valid HTTP or HTTPS website URL." }
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        websites.append(WebItem(name: title.isEmpty ? (url.host ?? "Website") : title, url: url))
+        selection = .web(websites.last!.id)
+        return nil
+    }
+
+    func updateWebsite(_ id: UUID, name: String, urlText: String) -> String? {
+        guard let index = websites.firstIndex(where: { $0.id == id }) else { return "Website no longer exists." }
+        guard let url = Self.websiteURL(urlText) else { return "Enter a valid HTTP or HTTPS website URL." }
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        websites[index].name = title.isEmpty ? (url.host ?? "Website") : title
+        websites[index].url = url
+        return nil
+    }
+
+    private static func websiteURL(_ urlText: String) -> URL? {
+        let value = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidate = value.contains("://") ? value : "https://\(value)"
+        guard let components = URLComponents(string: candidate),
+              ["http", "https"].contains(components.scheme?.lowercased() ?? ""),
+              let host = components.host, host.contains("."),
+              let url = components.url else { return nil }
+        return url
+    }
+
+    func deleteWebsite(_ id: UUID) {
+        websites.removeAll { $0.id == id }
+        if selection == .web(id) { selection = .today }
+    }
+
+    private func nextOrder() -> Int { (tasks.map(\.sortOrder).max() ?? -1) + 1 }
+}
