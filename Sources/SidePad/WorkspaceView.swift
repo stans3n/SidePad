@@ -251,6 +251,8 @@ enum WebsiteRailAction: Equatable {
 struct WorkspaceView: View {
     @ObservedObject var store: WorkspaceStore
     @ObservedObject var webContent: WebContent
+    @EnvironmentObject private var interaction: PanelInteraction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let hide: () -> Void
     let beginMove: (NSPoint) -> Void
     let move: (NSPoint) -> Void
@@ -285,6 +287,12 @@ struct WorkspaceView: View {
         .background(Color.clear)
         .sheet(isPresented: $showTaskSheet) { AddTaskView(store: store) }
         .sheet(isPresented: $showWebsiteSheet) { AddWebsiteView(store: store) }
+        .onChange(of: showTaskSheet) { _, _ in updateSheetHold() }
+        .onChange(of: showWebsiteSheet) { _, _ in updateSheetHold() }
+        .onChange(of: popoverWebID) { _, id in interaction.setHold(.popover, id != nil) }
+        .onChange(of: interaction.mode) { _, mode in
+            if mode == .passive { popoverWebID = nil }
+        }
         .onChange(of: store.selection) { _, selection in
             if case let .web(id) = selection, id == popoverWebID { return }
             popoverWebID = nil
@@ -374,8 +382,9 @@ struct WorkspaceView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .id(store.selection)
-        .transition(.opacity.animation(.easeInOut(duration: 0.12)))
+        .id(store.selection.presentation)
+        .transition(.opacity)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: store.selection)
     }
 
     private var rail: some View {
@@ -434,7 +443,7 @@ struct WorkspaceView: View {
         .frame(width: RailMetrics.width(store.railWidthPreference))
         .frame(maxHeight: .infinity)
         .background(.regularMaterial)
-        .animation(.easeInOut(duration: 0.18), value: store.railWidthPreference)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.railWidthPreference)
         .overlay(alignment: store.side == .right ? .trailing : .leading) {
             Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 0.5)
         }
@@ -455,12 +464,14 @@ struct WorkspaceView: View {
     }
 
     private func showCurrentWebsiteControls(for item: WebItem, fromHeader: Bool = false) {
+        interaction.requestActivation()
         popoverLevel = .controls
         popoverFromHeader = fromHeader
         popoverWebID = item.id
     }
 
     private func handleWebsiteRail(_ item: WebItem, rightClick: Bool) {
+        interaction.requestActivation()
         switch WebsiteRailAction.resolve(current: store.selection == .web(item.id),
                                          active: webContent.isActive(item.id), rightClick: rightClick) {
         case .controls: showCurrentWebsiteControls(for: item)
@@ -473,6 +484,10 @@ struct WorkspaceView: View {
             store.selection = .web(item.id)
             webContent.wake(item.id, url: webContent.lastURL(for: item))
         }
+    }
+
+    private func updateSheetHold() {
+        interaction.setHold(.sheet, showTaskSheet || showWebsiteSheet)
     }
 
     @ViewBuilder private func websitePopover(_ item: WebItem) -> some View {
@@ -497,19 +512,31 @@ private struct TaskEntryView: View {
     let title: String
     let toToday: Bool
     @ObservedObject var store: WorkspaceStore
-    @State private var text = ""
+    @EnvironmentObject private var interaction: PanelInteraction
+    @State private var editorID = UUID()
+    @FocusState private var focused: Bool
+    private var text: Binding<String> {
+        Binding(get: { toToday ? store.todayEntryDraft : store.inboxEntryDraft },
+                set: { if toToday { store.todayEntryDraft = $0 } else { store.inboxEntryDraft = $0 } })
+    }
 
     var body: some View {
         HStack(spacing: TaskLayout.checkboxSpacing) {
             Image(systemName: "plus")
                 .foregroundStyle(.secondary)
                 .frame(width: TaskLayout.iconColumnWidth, height: 30)
-            TextField(title, text: $text)
+            TextField(title, text: text)
                 .textFieldStyle(.plain)
-                .onSubmit { store.addTask(text, toToday: toToday); text = "" }
+                .focused($focused)
+                .onSubmit { store.addTask(text.wrappedValue, toToday: toToday); text.wrappedValue = "" }
+                .onChange(of: focused) { _, focused in
+                    if focused { interaction.requestActivation(); interaction.beginEditing(editorID) }
+                    else { interaction.endEditing(editorID) }
+                }
                 .accessibilityLabel(title)
         }
         .padding(.vertical, TaskLayout.addPadding)
+        .onDisappear { interaction.endEditing(editorID) }
     }
 }
 
@@ -519,6 +546,8 @@ struct AddTaskView: View {
     @State private var title = ""
     @State private var toToday = true
     @FocusState private var titleFocused: Bool
+    @EnvironmentObject private var interaction: PanelInteraction
+    @State private var editorID = UUID()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -541,6 +570,10 @@ struct AddTaskView: View {
         .padding(24)
         .frame(width: 330)
         .onAppear { titleFocused = true }
+        .onChange(of: titleFocused) { _, focused in
+            if focused { interaction.beginEditing(editorID) } else { interaction.endEditing(editorID) }
+        }
+        .onDisappear { interaction.endEditing(editorID) }
     }
 
     private func add() {
@@ -556,31 +589,32 @@ private struct TaskRow: View {
     @State private var editing = false
     @State private var title = ""
     @FocusState private var titleFocused: Bool
+    @EnvironmentObject private var interaction: PanelInteraction
+    @State private var editorID = UUID()
 
     var body: some View {
         HStack(spacing: TaskLayout.checkboxSpacing) {
-            Button { store.toggleCompleted(task.id) } label: {
-                Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 17))
-                    .foregroundStyle(task.isCompleted ? Color.secondary : Color.accentColor)
-                    .frame(width: TaskLayout.iconColumnWidth, height: 30)
+            TaskCompletionControl(completed: task.isCompleted, title: task.title) {
+                finishEditing()
+                store.toggleCompleted(task.id)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(task.isCompleted ? "Mark incomplete" : "Complete \(task.title)")
+                .frame(width: TaskLayout.iconColumnWidth, height: 30)
             if editing {
                 TextField("Task title", text: $title)
                     .textFieldStyle(.plain)
                     .focused($titleFocused)
                     .onSubmit { finishEditing() }
-                    .onExitCommand { editing = false; titleFocused = false }
-                    .onChange(of: titleFocused) { _, focused in if !focused { finishEditing() } }
-                    .onAppear { titleFocused = true }
+                    .onExitCommand { finishEditing(commit: false) }
+                    .onChange(of: titleFocused) { _, focused in
+                        if focused { interaction.beginEditing(editorID) } else { finishEditing() }
+                    }
+                    .onAppear {
+                        // Let the newly inserted native field join the responder tree first.
+                        DispatchQueue.main.async { if editing { titleFocused = true } }
+                    }
             } else {
-                if task.isCompleted {
-                    titleView
-                } else {
-                    titleView.overlay {
-                        TaskDragSurface(id: task.id, title: task.title,
+                titleView.overlay {
+                        TaskDragSurface(id: task.id, title: task.title, allowsDragging: !task.isCompleted,
                             clicked: beginEditing,
                             dragBegan: { store.draggedTaskID = task.id },
                             dragEnded: {
@@ -588,7 +622,6 @@ private struct TaskRow: View {
                                 store.hoveredTaskID = nil
                                 store.hoveredTaskSection = nil
                             })
-                    }
                 }
             }
             Menu {
@@ -607,6 +640,8 @@ private struct TaskRow: View {
             .menuIndicator(.hidden)
             .help("Task actions")
             .accessibilityLabel("Actions for \(task.title)")
+            .opacity(interaction.mode == .passive ? 0 : 1)
+            .allowsHitTesting(interaction.mode != .passive)
         }
         .padding(.vertical, TaskLayout.rowPadding)
         .contextMenu {
@@ -616,9 +651,19 @@ private struct TaskRow: View {
             Button("Move Down") { store.moveTask(task.id, by: 1) }
             Button("Delete", role: .destructive) { store.deleteTask(task.id) }
         }
+        .onChange(of: interaction.mode) { _, mode in if mode == .passive { finishEditing() } }
+        .onChange(of: store.selection) { _, _ in finishEditing() }
+        .onDisappear { finishEditing() }
+        .accessibilityAction(named: "Edit") { beginEditing() }
     }
 
-    private func beginEditing() { title = task.title; editing = true }
+    private func beginEditing() {
+        interaction.requestActivation()
+        guard !editing else { titleFocused = true; return }
+        title = task.title
+        editing = true
+        interaction.beginEditing(editorID)
+    }
     private var titleView: some View {
         Text(task.title)
             .strikethrough(task.isCompleted)
@@ -627,12 +672,13 @@ private struct TaskRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 30)
             .contentShape(Rectangle())
-            .onTapGesture { beginEditing() }
     }
-    private func finishEditing() {
+    private func finishEditing(commit: Bool = true) {
         guard editing else { return }
-        store.updateTask(task.id, title: title)
         editing = false
+        titleFocused = false
+        interaction.endEditing(editorID)
+        if commit { store.updateTask(task.id, title: title) }
     }
 }
 
@@ -961,10 +1007,12 @@ struct WebsiteSettingsView: View {
             } else { Text("Website Settings").font(.headline) }
             Text("Name").font(.caption).foregroundStyle(.secondary)
             TextField("Name", text: $name).disabled(item.id == WebItem.chatGPTID)
+                .modifier(PanelEditingField())
             Text("URL").font(.caption).foregroundStyle(.secondary)
             TextField("URL", text: $url)
                 .textContentType(.URL)
                 .disabled(item.id == WebItem.chatGPTID)
+                .modifier(PanelEditingField())
             Toggle("Auto Sleep When Inactive", isOn: Binding(
                 get: { store.webItem(id: item.id)?.autoSleepWhenInactive ?? false },
                 set: { store.setAutoSleep(item.id, enabled: $0) }))
@@ -1013,8 +1061,10 @@ struct AddWebsiteView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Add Website").font(.title2.weight(.semibold))
             TextField("Name", text: $name)
+                .modifier(PanelEditingField())
             TextField("URL", text: $url)
                 .textContentType(.URL)
+                .modifier(PanelEditingField())
             HStack(spacing: 10) {
                 if let preview { FaviconView(item: preview) }
                 Text(preview?.url.host ?? "Icon preview")
@@ -1033,5 +1083,18 @@ struct AddWebsiteView: View {
         }
         .padding(24)
         .frame(width: 350)
+    }
+}
+
+private struct PanelEditingField: ViewModifier {
+    @EnvironmentObject private var interaction: PanelInteraction
+    @FocusState private var focused: Bool
+    @State private var editorID = UUID()
+    func body(content: Content) -> some View {
+        content.focused($focused)
+            .onChange(of: focused) { _, focused in
+                if focused { interaction.beginEditing(editorID) } else { interaction.endEditing(editorID) }
+            }
+            .onDisappear { interaction.endEditing(editorID) }
     }
 }

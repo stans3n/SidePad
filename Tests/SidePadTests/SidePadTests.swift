@@ -123,7 +123,11 @@ struct SidePadTests {
     @Test func testPanelAndWebViewSurviveRepeatedShowHide() throws {
         do {
             _ = NSApplication.shared
-            let controller = PanelController(loadPage: false, store: WorkspaceStore(defaults: UserDefaults(suiteName: UUID().uuidString)!))
+            let name = UUID().uuidString
+            let defaults = UserDefaults(suiteName: name)!
+            defer { defaults.removePersistentDomain(forName: name) }
+            let controller = PanelController(loadPage: false, store: WorkspaceStore(defaults: defaults))
+            defer { controller.panel.orderOut(nil) }
             let panel = controller.panel
             controller.store.selection = .web(WebItem.chatGPTID)
             let webView = controller.webContent.webView
@@ -134,8 +138,9 @@ struct SidePadTests {
                 print("WindowServer unavailable; panel show/hide assertions skipped")
                 return
             }
-            #expect(panel.frame == controller.hiddenFrame)
-            #expect(!(panel.isVisible))
+            #expect(panel.isVisible)
+            #expect(controller.edgePresentation == .collapsed)
+            #expect(panel.frame.size == NSSize(width: 20, height: 64))
             for _ in 0..<3 {
                 controller.show(on: screen, animated: false)
                 controller.show(on: screen, animated: false)
@@ -144,8 +149,10 @@ struct SidePadTests {
                 controller.hide(animated: false)
                 controller.hide(animated: false)
                 #expect(!(controller.isShown))
-                #expect(!(panel.isVisible))
-                #expect(panel.frame == controller.hiddenFrame)
+                #expect(panel.isVisible)
+                #expect(controller.edgePresentation == .collapsed)
+                #expect(panel.frame == WindowGeometry.edgeHandleFrame(usable: screen.visibleFrame,
+                    edge: controller.store.side, anchorY: controller.visibleFrame.midY, peek: false))
                 #expect(controller.panel === panel)
                 #expect(controller.webContent.webView === webView)
                 #expect(panel.contentView is NSVisualEffectView)
@@ -554,13 +561,14 @@ struct SidePadTests {
         #expect(store.inboxTasks.map(\.title) == ["Second", "Inbox"])
     }
 
-    @Test func testActionMenuHoldAndTodayResizePolicy() {
+    @Test func testActionMenuHoldAndTodayResizePolicy() async throws {
         _ = NSApplication.shared
         let name = UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let store = WorkspaceStore(defaults: defaults)
         let controller = PanelController(loadPage: false, store: store)
+        defer { controller.panel.orderOut(nil) }
         let placement = store.placement
         let delay = store.hoverDelay
         controller.setActionMenuPresented(true)
@@ -570,7 +578,12 @@ struct SidePadTests {
         controller.setActionMenuPresented(false)
         #expect(!controller.panelInteractionActive)
         #expect(store.placement == placement && store.hoverDelay == delay && store.autoHide)
+        controller.show(on: NSScreen.main, animated: false)
         store.selection = .today
+        try await waitForSidePad("Today content fitting settles before checking manual resize policy") {
+            !controller.isAnimating && !controller.panel.inLiveResize
+                && controller.panel.frame == controller.visibleFrame
+        }
         let proposal = controller.windowWillResize(controller.panel, to: NSSize(width: 510, height: 700))
         #expect(proposal.width == 510 && proposal.height == controller.panel.frame.height)
         store.selection = .tasks
@@ -594,57 +607,78 @@ struct SidePadTests {
         ])
     }
 
-    @Test func testSideAndPinChangesApplyImmediately() async {
+    @Test func testSideAndPinChangesApplyImmediately() async throws {
         _ = NSApplication.shared
         guard let screen = NSScreen.main else {
             print("WindowServer unavailable; live side/pin assertions skipped")
             return
         }
-        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
         let store = WorkspaceStore(defaults: defaults)
         let controller = PanelController(loadPage: false, store: store)
         let monitor = EdgeTriggerMonitor(controller: controller)
+        defer { monitor.stop(); controller.panel.orderOut(nil) }
         monitor.start()
         #expect(monitor.isMonitoring)
         controller.show(on: screen, animated: false)
         store.autoHide = false
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        try await waitForSidePad("Pin disables edge monitoring") { !monitor.isMonitoring && !controller.isAnimating }
         #expect(!monitor.isMonitoring)
         #expect(controller.isShown)
         controller.dock(to: .left, on: screen, animated: false)
         #expect(controller.panel.frame == controller.visibleFrame)
         #expect(controller.visibleFrame.minX == screen.visibleFrame.minX)
         store.autoHide = true
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        try await waitForSidePad("Unpin restores edge monitoring") { monitor.isMonitoring }
         #expect(monitor.isMonitoring)
         monitor.stop()
         controller.hide(animated: false)
     }
 
-    @Test func testLiveWorkspaceFramesAndFloatingResize() async {
+    @Test func testLiveWorkspaceFramesAndFloatingResize() async throws {
         _ = NSApplication.shared
         guard let screen = NSScreen.main else {
             print("WindowServer unavailable; live resize assertions skipped")
             return
         }
-        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let name = UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
         let store = WorkspaceStore(defaults: defaults)
         let controller = PanelController(loadPage: false, store: store)
+        defer { controller.panel.orderOut(nil) }
         controller.show(on: screen, animated: false)
+        try await waitForSidePad("Today reaches its fitted full frame") {
+            !controller.isAnimating && controller.panel.frame == controller.visibleFrame
+        }
         let todayHeight = controller.panel.frame.height
         store.selection = .tasks
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        try await waitForSidePad("Tasks restores its larger frame") {
+            !controller.isAnimating && controller.panel.frame == controller.visibleFrame
+                && controller.panel.frame.height > todayHeight
+        }
         let tasksHeight = controller.panel.frame.height
         store.selection = .web(UUID())
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        try await waitForSidePad("Web restores its larger frame") {
+            !controller.isAnimating && controller.panel.frame == controller.visibleFrame
+                && controller.panel.frame.height > tasksHeight
+        }
         let webHeight = controller.panel.frame.height
         #expect(todayHeight < tasksHeight && tasksHeight < webHeight)
         store.selection = .today
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        try await waitForSidePad("Today returns to its fitted frame") {
+            !controller.isAnimating && controller.panel.frame == controller.visibleFrame
+                && controller.panel.frame.height < tasksHeight
+        }
         #expect(controller.panel.frame.height < tasksHeight)
         #expect(store.todayHeightRatio == nil)
         store.selection = .tasks
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        try await waitForSidePad("Tasks returns before resizing") {
+            !controller.isAnimating && controller.panel.frame == controller.visibleFrame
+                && controller.panel.frame.height == tasksHeight
+        }
         let start = NSPoint(x: controller.panel.frame.midX, y: controller.panel.frame.minY + 5)
         let resizeEnd = NSPoint(x: start.x, y: start.y - 70)
         controller.beginResize(at: start)
@@ -668,10 +702,14 @@ struct SidePadTests {
         #expect(store.floatingWindow?.frame == controller.panel.frame)
         let floating = controller.panel.frame
         store.selection = .web(WebItem.chatGPTID)
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        try await waitForSidePad("Floating Web restores its independent size") {
+            !controller.isAnimating && controller.panel.frame.size != floating.size
+        }
         #expect(controller.panel.frame.size != floating.size)
         store.selection = .tasks
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        try await waitForSidePad("Floating Tasks restores the manual size") {
+            !controller.isAnimating && controller.panel.frame.size == floating.size
+        }
         #expect(controller.panel.frame.size == floating.size)
         controller.dock(to: .left, on: screen, animated: false)
         #expect(controller.panel.frame.size == floating.size)
@@ -683,7 +721,7 @@ struct SidePadTests {
         controller.hide(animated: false)
     }
 
-    @Test func testLiveTodayWidthSurvivesHideRevealAndWorkspaceSwitch() async {
+    @Test func testLiveTodayWidthSurvivesHideRevealAndWorkspaceSwitch() async throws {
         _ = NSApplication.shared
         guard let screen = NSScreen.main else {
             print("WindowServer unavailable; live Today width assertions skipped")
@@ -694,7 +732,12 @@ struct SidePadTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let store = WorkspaceStore(defaults: defaults)
         let controller = PanelController(loadPage: false, store: store)
+        defer { controller.panel.orderOut(nil) }
         controller.show(on: screen, animated: false)
+        try await waitForSidePad("Today content fitting settles before manual width resize") {
+            !controller.isAnimating && !controller.panel.inLiveResize
+                && controller.panel.frame == controller.visibleFrame
+        }
         let start = controller.panel.frame
         let resizedWidth = min(screen.visibleFrame.width, start.width + 55)
         controller.panel.setFrame(NSRect(x: screen.visibleFrame.maxX - resizedWidth, y: start.minY,
@@ -704,11 +747,34 @@ struct SidePadTests {
         controller.show(on: screen, animated: false)
         #expect(controller.panel.frame.width == resizedWidth)
         store.selection = .tasks
-        try? await Task.sleep(nanoseconds: 40_000_000)
+        try await waitForSidePad("Tasks finishes expanding before returning to Today") {
+            !controller.isAnimating && controller.panel.frame == controller.visibleFrame
+                && controller.panel.frame.width == min(screen.visibleFrame.width, WindowGeometry.dockWidth)
+        }
         store.selection = .today
-        try? await Task.sleep(nanoseconds: 40_000_000)
+        try await waitForSidePad("Today restores the saved width after switching") {
+            !controller.isAnimating && controller.panel.frame == controller.visibleFrame
+                && controller.panel.frame.width == resizedWidth
+        }
         #expect(controller.panel.frame.width == resizedWidth)
         #expect(WorkspaceStore(defaults: defaults).todayWidth == resizedWidth)
         controller.hide(animated: false)
     }
+}
+
+@MainActor
+func waitForSidePad(_ description: String, timeout: TimeInterval = 1,
+                    stableFor: TimeInterval = 0.04, until condition: () -> Bool) async throws {
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    var stableSince: TimeInterval?
+    repeat {
+        try await Task.sleep(nanoseconds: 10_000_000)
+        let now = ProcessInfo.processInfo.systemUptime
+        if condition() {
+            if let stableSince, now - stableSince >= stableFor { return }
+            if stableSince == nil { stableSince = now }
+        } else { stableSince = nil }
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    let settled = false
+    try #require(settled, Comment(rawValue: "\(description) did not remain settled for \(stableFor) s within \(timeout) s"))
 }

@@ -12,6 +12,14 @@ enum WindowGeometry {
     static let dockDetectionThreshold: CGFloat = 32
     static let minimumFloatingSize = NSSize(width: 280, height: 280)
 
+    static func edgeHandleFrame(usable: NSRect, edge: DockEdge, anchorY: CGFloat?, peek: Bool) -> NSRect {
+        let width = min(usable.width, peek ? 24 : 20)
+        let height = min(usable.height, peek ? 72 : 64)
+        let y = min(usable.maxY - height, max(usable.minY, (anchorY ?? usable.midY) - height / 2))
+        return NSRect(x: edge == .right ? usable.maxX - width : usable.minX,
+                      y: y, width: width, height: height).integral
+    }
+
     static func minimumSize(floating: Bool, usable: NSRect,
                             presentation: WorkspacePresentation = .web) -> NSSize {
         NSSize(width: min(usable.width, floating ? minimumFloatingSize.width : 280),
