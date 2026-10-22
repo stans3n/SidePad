@@ -72,6 +72,47 @@ Existing source text is retained in memory with metadata and section ranges. A n
 
 Field editors omit blank newline separators at the edges of a section. Interior whitespace, Markdown, code, and indentation are retained. Existing unrelated content is never regenerated into the application's default template.
 
+## Structured progress events
+
+`Progress History` remains the original free-form Markdown field. Existing text is not parsed into events, assigned guessed timestamps, or rewritten during migration. A document without structured history has no additional section and loads an empty event array. The frontmatter version remains `1`: the optional `## Progress Events` section is an additive extension that older builds preserve as an unknown section.
+
+After a confirmed event, its owning Thread contains one JSON code fence under that exact heading:
+
+````markdown
+## Progress Events
+```json
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "id": "6D457264-B6C7-4F93-964B-A93898449514",
+      "timestamp": "2026-10-23T03:45:12.123Z",
+      "summary": "V2 finished; accuracy is still unverified.",
+      "source": "manual",
+      "task_id": "32CB20D0-0BF4-4DFC-8693-8B2357259DF9",
+      "task_title": "Compare B0 and V2",
+      "task_completed": false,
+      "raw_input": "V2 跑完了，明天对比 B0。",
+      "snapshot": {
+        "current_state": "V2 finished",
+        "next_action": "Compare the saved B0 and V2 results",
+        "blockers": "Accuracy not checked",
+        "resume_point": "Open the saved result"
+      }
+    }
+  ]
+}
+```
+````
+
+The event envelope requires exactly `schema_version: 1` and `events`. An event requires its UUID, timestamp, summary, source and snapshot. The four snapshot strings are required even when empty. `task_id`, `task_title`, `task_completed`, and `raw_input` may be absent or null. Task title/completion metadata needs a task UUID. Unknown fields, unsupported versions/sources, wrong types, invalid dates, duplicate UUIDs within one history, missing fences, and extra prose inside the structured section are rejected. A malformed event fails the collection reload while preserving the previous valid in-memory state and the original external bytes.
+
+The supported sources describe how an event was accepted: `manual`, `ai_confirmed`, or `task_change`. Pending AI proposals are never persisted as progress events. Confirmation records the user's acceptance, not independent verification of the claim. Summaries and each snapshot field have a 10,000-character limit; raw input has a 64 KiB UTF-8 limit. NUL characters are rejected. A history supports at most 10,000 events, within the existing 5 MiB Markdown file limit. Timestamps are real ISO 8601 dates with a timezone, in years 0001–9999; new event timestamps are normalized to milliseconds and serialize without fractional drift.
+
+The snapshot records the four context fields **at the event's time**. Later context edits do not alter earlier snapshots. Task IDs and title/completion values are historical references, not current task records: deleting, renaming, or moving a live task does not invalidate its recorded progress. Current task state remains solely in `WorkspaceStore`. A standalone task can retain its events in that existing task record; linked progress uses its Thread's Markdown. Timeline projection combines histories by task UUID and deduplicates event UUIDs. A conflict's Save Local Copy can preserve the same evidence IDs in another Thread when their full event values are identical. Repeated IDs within one history, or different event values sharing an ID across Threads, are rejected; a timeline never silently chooses between conflicting copies.
+
+Appending an event rewrites only the structured section and the explicitly changed Thread fields. The previous `Progress History`, unrelated prose, comments and line endings survive. An unchanged document reuses its parsed record and original bytes during a batch, avoiding repeated JSON decoding of long histories; disk-byte conflict checks still run. The 5,000-event storage test exercises create, restart, append, and no-op commits and checks that no-op operations leave modification times and bytes unchanged.
+
 ## External edits and conflict resolution
 
 Use **Open Markdown** to open the UUID file in an external editor. Manually editable fields include title, status, parent UUID, timestamps, and narrative sections. Preserve the UUID/filename identity and schema version. To add a file manually, generate a new UUID, use it both in its filename and `id`, and provide the required fields. Removing a parent requires moving/removing its children first.
@@ -82,7 +123,7 @@ This is optimistic conflict detection, not an exclusive lock on every external e
 
 ## Atomic writes, rollback, and interrupted transactions
 
-`ThreadStore.commit` validates the complete target collection and renders/parses every document before touching canonical files. Each changed file is replaced atomically. Before a batch, the store writes a hidden `.thread-transaction-<UUID>/` directory containing:
+`ThreadStore.commit` validates the complete target collection and renders/parses changed documents before touching canonical files, reusing cached parses for records whose bytes and values are unchanged. Each changed file is replaced atomically. Before a batch, the store writes a hidden `.thread-transaction-<UUID>/` directory containing:
 
 - `manifest.json`: affected filenames and whether each existed before/after.
 - `before/`: exact original bytes for affected existing files.

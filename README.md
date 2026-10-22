@@ -42,3 +42,14 @@ The `feature/threads-ai-prototype` worktree adds Markdown project memory, nested
 Build a local app with `sh scripts/build-threads-app.sh`, then open `.build/SidePad Threads.app`. Run one SidePad instance at a time. The Threads rail icon opens the workspace; configure a key under Settings > AI Providers or select offline mode.
 
 See [Markdown editing and recovery](docs/threads/MARKDOWN_SCHEMA.md). The installed Codex CLI currently fails the required tool-isolation capability check; its live parsing is not verified.
+
+The Progress Memory MVP adds confirmed capture, Resume, Log Progress, task timelines and local Codex Handoff export. Click a task title to select historical stations; use its Edit menu to rename. Thread-level logs update project context, while task logs keep their own snapshots. All natural-language actions require Apply confirmation.
+
+To try sample data separately from your real library:
+
+```sh
+sh scripts/build-threads-app.sh --demo
+open '.build/SidePad Threads Demo.app'
+```
+
+The demo starts offline and stores its data separately.
