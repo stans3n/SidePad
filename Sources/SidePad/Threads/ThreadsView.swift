@@ -33,6 +33,10 @@ final class ThreadsViewState: ObservableObject {
         }
         draft.updatedAt = Date()
         draft.lastActivity = draft.updatedAt
+        if ProgressSnapshot(thread: draft) != ProgressSnapshot(thread: current) {
+            draft.progressEvents.append(ProgressEvent(timestamp: draft.updatedAt,
+                summary: "Context updated", source: .manual, snapshot: ProgressSnapshot(thread: draft)))
+        }
         try store.save(draft)
         discard(id)
         feedback = "Thread saved."
@@ -88,6 +92,10 @@ struct ThreadTreeRow: Identifiable {
 enum ThreadTreeProjection {
     static func path(to id: UUID, in threads: [ThreadRecord]) -> String {
         let byID = Dictionary(threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return path(to: id, byID: byID)
+    }
+
+    private static func path(to id: UUID, byID: [UUID: ThreadRecord]) -> String {
         var names: [String] = []
         var current: UUID? = id
         var seen = Set<UUID>()
@@ -112,6 +120,7 @@ enum ThreadTreeProjection {
 
     static func rows(in threads: [ThreadRecord], expanded: Set<UUID>, search: String) -> [ThreadTreeRow] {
         let children = Dictionary(grouping: threads, by: \.parentID)
+        let byID = Dictionary(threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         func sorted(_ values: [ThreadRecord]) -> [ThreadRecord] {
             values.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
@@ -121,7 +130,7 @@ enum ThreadTreeProjection {
                 [$0.title, $0.summary, $0.currentState].contains { $0.localizedCaseInsensitiveContains(query) }
             }).map {
                 ThreadTreeRow(thread: $0, depth: 0, hasChildren: !(children[$0.id] ?? []).isEmpty,
-                              breadcrumb: path(to: $0.id, in: threads))
+                              breadcrumb: path(to: $0.id, byID: byID))
             }
         }
         var pending = sorted(children[nil] ?? []).reversed().map { ($0, 0) }
@@ -130,7 +139,7 @@ enum ThreadTreeProjection {
         while let (thread, depth) = pending.popLast(), seen.insert(thread.id).inserted {
             let nested = sorted(children[thread.id] ?? [])
             rows.append(ThreadTreeRow(thread: thread, depth: depth, hasChildren: !nested.isEmpty,
-                                      breadcrumb: path(to: thread.id, in: threads)))
+                                      breadcrumb: path(to: thread.id, byID: byID)))
             if expanded.contains(thread.id) {
                 pending.append(contentsOf: nested.reversed().map { ($0, depth + 1) })
             }
@@ -140,7 +149,7 @@ enum ThreadTreeProjection {
 }
 
 private enum ThreadsSheet: Identifiable {
-    case createThread(UUID?), rename(UUID), createTask(UUID?, UUID?), taskDetails(UUID), linkTask(UUID)
+    case createThread(UUID?), rename(UUID), createTask(UUID?, UUID?), taskDetails(UUID), linkTask(UUID), taskProgress(UUID)
     var id: String {
         switch self {
         case let .createThread(parent): "thread-\(parent?.uuidString ?? "root")"
@@ -148,6 +157,7 @@ private enum ThreadsSheet: Identifiable {
         case let .createTask(thread, parent): "task-\(thread?.uuidString ?? "inbox")-\(parent?.uuidString ?? "root")"
         case let .taskDetails(id): "task-details-\(id)"
         case let .linkTask(id): "link-\(id)"
+        case let .taskProgress(id): "progress-\(id)"
         }
     }
 }
@@ -181,6 +191,7 @@ struct ThreadsView: View {
                             addTask: { sheet = .createTask(thread.id, nil) },
                             addSubtask: { sheet = .createTask(thread.id, $0) },
                             editTask: { sheet = .taskDetails($0) },
+                            openTaskHistory: { sheet = .taskProgress($0) },
                             linkTask: { sheet = .linkTask(thread.id) },
                             addChild: { sheet = .createThread(thread.id) })
                     } else {
@@ -396,6 +407,9 @@ struct ThreadsView: View {
             }
         case let .linkTask(thread):
             ThreadLinkTaskSheet(workspace: workspace, threadID: thread)
+        case let .taskProgress(id):
+            ProgressMemorySheet(target: .task(id), workspace: workspace, threads: threads,
+                                coordinator: coordinator, viewState: viewState)
         }
     }
 
@@ -448,6 +462,7 @@ private struct ThreadDetailView: View {
     let addTask: () -> Void
     let addSubtask: (UUID) -> Void
     let editTask: (UUID) -> Void
+    let openTaskHistory: (UUID) -> Void
     let linkTask: () -> Void
     let addChild: () -> Void
     @State private var confirmDiscard = false
@@ -482,6 +497,8 @@ private struct ThreadDetailView: View {
                 .buttonStyle(.plain)
                 if viewState.isDirty(thread.id) { draftActions }
             }
+            ThreadMemoryActions(thread: thread, workspace: workspace, threads: threads,
+                                coordinator: coordinator, viewState: viewState)
             contextField("Current State", keyPath: \.currentState, placeholder: "Where the work stands now")
             contextField("Next Action", keyPath: \.nextAction, placeholder: "The next concrete step")
             taskSection
@@ -489,7 +506,10 @@ private struct ThreadDetailView: View {
             contextField("Resume Point", keyPath: \.resumePoint, placeholder: "Where to pick up next time")
             contextField("Summary", keyPath: \.summary, placeholder: "A short description of this Thread")
             contextField("Notes", keyPath: \.notes, placeholder: "Notes and decisions", lines: 3...10)
-            contextField("Recent Activity / Progress History", keyPath: \.progressHistory, placeholder: "Progress notes, one entry per line", lines: 2...8)
+            if !draft.progressHistory.isEmpty {
+                contextField("Earlier Markdown Notes", keyPath: \.progressHistory,
+                             placeholder: "Unstructured progress notes", lines: 2...8)
+            }
             contextField("Linked Resources", keyPath: \.linkedResources, placeholder: "URLs, file references, or Markdown links", lines: 2...6)
             ForEach(resourceLinks, id: \.absoluteString) { url in
                 Link(destination: url) {
@@ -547,7 +567,8 @@ private struct ThreadDetailView: View {
             ForEach(taskRows, id: \.task.id) { row in
                 VStack(alignment: .leading, spacing: 0) {
                     TaskRow(task: row.task, store: workspace,
-                            addSubtask: { addSubtask(row.task.id) }, editDetails: { editTask(row.task.id) })
+                            addSubtask: { addSubtask(row.task.id) }, editDetails: { editTask(row.task.id) },
+                            openHistory: { openTaskHistory(row.task.id) })
                     if row.task.dueDate != nil || row.task.priority != nil || row.depth > 3 {
                         HStack(spacing: 8) {
                             if let due = row.task.dueDate { Text(due, format: .dateTime.day().month().year()) }

@@ -66,4 +66,67 @@ struct ThreadsViewStateTests {
         let reopened = ThreadStore(directory: directory)
         #expect(reopened.threads.count == 2)
     }
+
+    @Test func savingContextRecordsOneHistoricalSnapshotButNotesDoNotCreateFakeProgress() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ThreadStore(directory: directory)
+        try store.save(ThreadRecord(title: "Research", currentState: "Baseline", nextAction: "Measure"))
+        let original = try #require(store.threads.first)
+        let state = ThreadsViewState()
+        var draft = original
+        draft.currentState = "Measured"
+        draft.nextAction = "Inspect outliers"
+        state.update(draft, base: original)
+        try state.save(original.id, in: store)
+        let saved = try #require(store.threads.first)
+        #expect(saved.progressEvents.count == 1)
+        #expect(saved.progressEvents[0].source == .manual)
+        #expect(saved.progressEvents[0].snapshot.currentState == "Measured")
+        #expect(saved.progressEvents[0].snapshot.nextAction == "Inspect outliers")
+        #expect(!state.isDirty(original.id))
+        try state.save(original.id, in: store)
+        #expect(store.threads.first?.progressEvents.count == 1)
+
+        var notesOnly = saved
+        notesOnly.notes = "A reference to read later"
+        state.update(notesOnly, base: saved)
+        try state.save(saved.id, in: store)
+        #expect(store.threads.first?.progressEvents == saved.progressEvents)
+        #expect(ThreadStore(directory: directory).threads.first?.progressEvents == saved.progressEvents)
+    }
+
+    @Test func failedContextSaveRetainsDraftAndDoesNotAppendDuplicateHistoryOnRetry() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ThreadStore(directory: directory)
+        try store.save(ThreadRecord(title: "Research"))
+        let original = try #require(store.threads.first)
+        let state = ThreadsViewState()
+        var draft = original
+        draft.currentState = "Local result"
+        state.update(draft, base: original)
+        let url = store.fileURL(for: original.id)
+        let originalBytes = try Data(contentsOf: url)
+        let external = try String(contentsOf: url, encoding: .utf8) + "\nExternal note.\n"
+        try external.write(to: url, atomically: true, encoding: .utf8)
+        #expect(throws: (any Error).self) { try state.save(original.id, in: store) }
+        #expect(state.drafts[original.id]?.progressEvents.isEmpty == true)
+        #expect(state.isDirty(original.id))
+        try originalBytes.write(to: url, options: .atomic)
+        try state.save(original.id, in: store)
+        #expect(store.threads.first?.progressEvents.count == 1)
+    }
+
+    @Test func broadThreadLibraryKeepsBreadcrumbsWithoutRebuildingAnIndexPerRow() {
+        let root = ThreadRecord(title: "Root")
+        let records = [root] + (0..<2_000).map { ThreadRecord(title: "Thread \($0)", parentID: root.id) }
+        let started = Date()
+        let rows = ThreadTreeProjection.rows(in: records, expanded: [root.id], search: "")
+        let elapsed = Date().timeIntervalSince(started)
+        #expect(rows.count == 2_001)
+        #expect(rows.dropFirst().allSatisfy { $0.breadcrumb.hasPrefix("Root › Thread ") })
+        #expect(elapsed < 3)
+        print("2,001-thread tree projection: \(elapsed) s")
+    }
 }

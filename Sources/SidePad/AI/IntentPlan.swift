@@ -118,7 +118,7 @@ struct IntentDueDate: Codable, Equatable {
     }
 }
 
-enum IntentError: LocalizedError {
+enum IntentError: LocalizedError, Equatable {
     case invalid(String)
     case clarification(String)
     case stale

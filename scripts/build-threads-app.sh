@@ -8,11 +8,17 @@ export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-${TMPDIR:-/tmp}/sidep
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${TMPDIR:-/tmp}/sidepad-threads-cache}"
 swift build --disable-sandbox
 binary_path=$(swift build --disable-sandbox --show-bin-path)
-app_path="$PWD/.build/SidePad Threads.app"
+app_name="SidePad Threads"
+if [ "${1:-}" = "--demo" ]; then app_name="SidePad Threads Demo"; fi
+app_path="$PWD/.build/$app_name.app"
 mkdir -p "$app_path/Contents/MacOS" "$app_path/Contents/Resources"
 cp "$binary_path/SidePad" "$app_path/Contents/MacOS/SidePad"
 cp Info.plist "$app_path/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string SidePad Threads' "$app_path/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string $app_name" "$app_path/Contents/Info.plist"
+if [ "${1:-}" = "--demo" ]; then
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier local.SidePad.ThreadsDemo' "$app_path/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c 'Add :SidePadDemo bool true' "$app_path/Contents/Info.plist"
+fi
 # AIResources resolves this packaged bundle before falling back to SwiftPM's development path.
 ditto "$binary_path/SidePad_SidePad.bundle" "$app_path/Contents/Resources/SidePad_SidePad.bundle"
 codesign --force --sign - "$app_path"

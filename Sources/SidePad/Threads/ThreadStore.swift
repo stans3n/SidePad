@@ -106,19 +106,33 @@ final class ThreadStore: ObservableObject {
         try commit(records)
     }
 
+    /// Check persisted evidence without changing the loaded model or writing any files.
+    func verifyUnchanged() throws {
+        guard !isReadOnly else { throw ThreadStoreError.readOnly(errorMessage ?? "Fix the Markdown files and reload.") }
+        guard try readSnapshot() == snapshot else { throw ThreadStoreError.externalChange }
+    }
+
     /// Replace the collection, including removals used to undo an earlier creation batch.
     func commit(_ records: [ThreadRecord]) throws {
         do {
-            guard !isReadOnly else { throw ThreadStoreError.readOnly(errorMessage ?? "Fix the Markdown files and reload.") }
+            try verifyUnchanged()
             try Self.validateHierarchy(records)
-            guard try readSnapshot() == snapshot else { throw ThreadStoreError.externalChange }
             var desired: [URL: Data] = [:]
             var loaded: [UUID: Loaded] = [:]
             for record in records {
+                if let existing = documents[record.id], existing.markdown.record == record {
+                    loaded[record.id] = existing
+                    desired[existing.url] = snapshot[existing.url]
+                    continue
+                }
                 let source = try documents[record.id]?.markdown.updating(record) ?? ThreadMarkdown.serialize(record)
                 let parsed = try ThreadMarkdown.parse(source)
                 let url = fileURL(for: record.id)
-                desired[url] = Data(source.utf8)
+                let data = Data(source.utf8)
+                guard data.count <= 5 * 1_024 * 1_024 else {
+                    throw ThreadStoreError.invalidFile("\(url.lastPathComponent): prototype Thread size limit is 5 MiB.")
+                }
+                desired[url] = data
                 loaded[record.id] = Loaded(url: url, markdown: parsed)
             }
             try Self.validateHierarchy(loaded.values.map(\.markdown.record))
@@ -140,6 +154,7 @@ final class ThreadStore: ObservableObject {
 
     static func validateHierarchy(_ records: [ThreadRecord]) throws {
         var byID: [UUID: ThreadRecord] = [:]
+        var eventsByID: [UUID: ProgressEvent] = [:]
         for record in records {
             guard byID[record.id] == nil else { throw ThreadStoreError.invalidHierarchy("Duplicate Thread UUID: \(record.id)") }
             guard !record.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -149,6 +164,13 @@ final class ThreadStore: ObservableObject {
                 throw ThreadStoreError.invalidHierarchy("Thread titles must be nonempty single lines and timestamps must be valid.")
             }
             byID[record.id] = record
+            try ProgressEvent.validate(record.progressEvents)
+            for event in record.progressEvents {
+                if let existing = eventsByID[event.id], existing != event {
+                    throw ThreadStoreError.invalidHierarchy("Conflicting copies of progress event UUID: \(event.id)")
+                }
+                eventsByID[event.id] = event
+            }
         }
         var checked = Set<UUID>()
         for record in records {

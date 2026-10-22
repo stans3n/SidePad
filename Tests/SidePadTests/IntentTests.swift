@@ -56,7 +56,7 @@ struct IntentTests {
         #expect(result.afterThreads.count == 3)
         #expect(result.afterThreads[1].parentID == result.afterThreads[0].id)
         #expect(result.afterThreads[2].parentID == result.afterThreads[0].id)
-        #expect(!result.requiresConfirmation)
+        #expect(result.requiresConfirmation)
     }
 
     @Test func explicitInboxTaskDoesNotInheritSelectedThread() throws {
@@ -115,6 +115,10 @@ struct IntentTests {
         #expect(result.afterThreads[0].notes == ai.notes)
         #expect(result.afterThreads[1].resumePoint == "下次继续添加实验结果图")
         #expect(result.summary.contains("Current State"))
+        #expect(result.afterThreads[0].progressEvents.count == 2)
+        #expect(result.afterThreads[0].progressEvents[0].snapshot.currentState.contains("DeepSeek"))
+        #expect(result.afterThreads[0].progressEvents[1].summary == "DeepSeek 接口完成")
+        #expect(result.afterThreads[0].progressHistory == ai.progressHistory)
     }
 
     @Test func scenarioGAmbiguityDoesNotChooseArbitraryTarget() throws {
@@ -183,14 +187,18 @@ struct IntentTests {
         }
     }
 
-    @Test func executorRequiresConfirmationForUpdatesAndLowConfidence() throws {
+    @Test func executorRequiresConfirmationForEveryCreationRegardlessOfConfidence() throws {
         let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
         let store = ThreadStore(directory: root)
         let (work, defaults, name) = workspace(); defer { defaults.removePersistentDomain(forName: name) }
-        let low = try prepared([.init(operation: .createThread, ref: "temp:a", title: "Check")], confidence: 0.5)
-        #expect(throws: IntentError.self) { try ActionExecutor.apply(low, workspace: work, threads: store) }
+        for confidence in [0.5, 0.85, 1] {
+            let plan = try prepared([.init(operation: .createThread, ref: "temp:a", title: "Check")], confidence: confidence)
+            #expect(plan.requiresConfirmation)
+            #expect(throws: IntentError.confirmationRequired) { try ActionExecutor.apply(plan, workspace: work, threads: store) }
+        }
         #expect(store.threads.isEmpty)
-        try ActionExecutor.apply(low, workspace: work, threads: store, confirmed: true)
+        let accepted = try prepared([.init(operation: .createThread, ref: "temp:a", title: "Check")])
+        try ActionExecutor.apply(accepted, workspace: work, threads: store, confirmed: true)
         #expect(store.threads.count == 1)
     }
 
@@ -205,7 +213,7 @@ struct IntentTests {
         var markdown = try String(contentsOf: url, encoding: .utf8)
         markdown += "\nExternal editor wrote this.\n"
         try markdown.write(to: url, atomically: true, encoding: .utf8)
-        #expect(throws: (any Error).self) { try ActionExecutor.apply(result, workspace: work, threads: store) }
+        #expect(throws: (any Error).self) { try ActionExecutor.apply(result, workspace: work, threads: store, confirmed: true) }
         #expect(work.tasks.isEmpty)
         #expect(try String(contentsOf: url, encoding: .utf8) == markdown)
     }
@@ -279,9 +287,95 @@ struct IntentTests {
         do {
             let plan = try await IntentParserService(provider: BrokenProvider()).parse(.init(input: "test"))
             let result = try prepared(plan.operations, threads: store.threads)
-            try ActionExecutor.apply(result, workspace: work, threads: store)
+            try ActionExecutor.apply(result, workspace: work, threads: store, confirmed: true)
             Issue.record("Invalid provider response reached execution")
         } catch { }
         #expect(store.threads.map(\.id) == [original.id] && work.tasks.isEmpty)
+    }
+
+    @Test func duplicateUnfinishedTasksAreRejectedWithoutBlockingDifferentWork() throws {
+        let first = ThreadRecord(title: "First"), second = ThreadRecord(title: "Second")
+        let parent = TaskItem(title: "Parent", sortOrder: 0, threadID: first.id)
+        let due = try IntentDueDate(relative: "tomorrow").resolved(now: fixedNow, deviceTimeZone: zone)
+        let existing = TaskItem(title: "Review   CAFÉ", sortOrder: 1, threadID: first.id, dueDate: due, priority: 2)
+        var operation = IntentOperation(operation: .createTask, ref: "temp:new", threadRef: first.id.uuidString,
+            title: "  review café  ", dueDate: .init(relative: "tomorrow"), priority: 2)
+        #expect(throws: IntentError.self) { try prepared([operation], threads: [first, second], tasks: [parent, existing]) }
+
+        operation.title = "ＲＥＶＩＥＷ cafe"
+        #expect(throws: IntentError.self) { try prepared([operation], threads: [first, second], tasks: [parent, existing]) }
+
+        var completed = existing; completed.isCompleted = true
+        #expect(try prepared([operation], threads: [first, second], tasks: [parent, completed]).afterTasks.count == 3)
+        for changed in ["owner", "parent", "date", "priority"] {
+            var distinct = operation
+            switch changed {
+            case "owner": distinct.threadRef = second.id.uuidString
+            case "parent": distinct.operation = .createSubtask; distinct.parentRef = parent.id.uuidString
+            case "date": distinct.dueDate = .init(relative: "today")
+            default: distinct.priority = 3
+            }
+            #expect(try prepared([distinct], threads: [first, second], tasks: [parent, existing]).afterTasks.count == 3)
+        }
+    }
+
+    @Test func duplicateBatchTasksAndSubtasksRejectTheEntirePlan() throws {
+        let thread = ThreadRecord(title: "Project")
+        let parent = TaskItem(title: "Parent", sortOrder: 0, threadID: thread.id)
+        for isSubtask in [false, true] {
+            let first = IntentOperation(operation: isSubtask ? .createSubtask : .createTask, ref: "temp:first",
+                parentRef: isSubtask ? parent.id.uuidString : nil, threadRef: thread.id.uuidString, title: "Check")
+            var second = first; second.ref = "temp:second"; second.title = "check"; second.priority = 0
+            #expect(throws: IntentError.self) { try prepared([first, second], threads: [thread], tasks: [parent]) }
+        }
+        let existing = TaskItem(title: "Buy milk", sortOrder: 0)
+        #expect(throws: IntentError.self) {
+            try prepared([.init(operation: .createTask, ref: "temp:inbox", title: "BUY MILK", priority: 0)], tasks: [existing])
+        }
+    }
+
+    @Test func previewShowsContextTargetsDatesAndPriority() throws {
+        let context = IntentContextUpdate(summary: "Purpose", currentState: "In progress", nextAction: "Test", blockers: "",
+            resumePoint: "Sources/Example.swift", notes: "Notes", linkedResources: "https://example.com")
+        let result = try prepared([
+            .init(operation: .createThread, ref: "temp:project", title: "Project", context: context),
+            .init(operation: .createTask, ref: "temp:task", threadRef: "temp:project", title: "Verify",
+                dueDate: .init(date: "2026-10-20", timeZone: "America/Los_Angeles"), priority: 3)
+        ])
+        for text in ["Purpose", "In progress", "Next Action: Test", "Blockers: (clear)", "Sources/Example.swift", "Notes: Notes",
+                     "https://example.com", "Priority: 3", "2026-10-20 (America/Los_Angeles)", "Status: active",
+                     result.afterThreads[0].id.uuidString + ".md", result.afterTasks[0].id.uuidString] {
+            #expect(result.summary.contains(text))
+        }
+    }
+
+    @Test func confirmedAIProgressPreservesLegacyProseAndHistoricalSnapshots() throws {
+        let root = try directory(); defer { try? FileManager.default.removeItem(at: root) }
+        let store = ThreadStore(directory: root)
+        let original = ThreadRecord(title: "Progress", currentState: "Before", progressHistory: "- Old handwritten note")
+        try store.save(original)
+        let (work, defaults, name) = workspace(); defer { defaults.removePersistentDomain(forName: name) }
+        let rawInput = "记录：测试通过，暂停；下次继续发布。"
+        let plan = IntentPlan(operations: [
+            .init(operation: .updateThreadContext, target: original.id.uuidString,
+                context: .init(currentState: "Tests passed", resumePoint: "Release next")),
+            .init(operation: .appendProgressEvent, target: original.id.uuidString, progress: "Tests passed"),
+            .init(operation: .changeThreadStatus, target: original.id.uuidString, status: .paused)
+        ])
+        let result = try IntentValidator.prepare(plan, threads: store.threads, tasks: [], selectedThreadID: original.id,
+            now: fixedNow, timeZone: zone, rawInput: rawInput)
+        #expect(store.threads[0].progressEvents.isEmpty)
+        #expect(result.afterThreads[0].progressEvents.allSatisfy { $0.source == .aiConfirmed && $0.rawInput == rawInput })
+        #expect(throws: IntentError.confirmationRequired) { try ActionExecutor.apply(result, workspace: work, threads: store) }
+        try ActionExecutor.apply(result, workspace: work, threads: store, confirmed: true)
+        let restarted = ThreadStore(directory: root)
+        let saved = try #require(restarted.threads.first)
+        #expect(saved.status == .paused && saved.progressEvents.count == 3)
+        #expect(saved.progressEvents.allSatisfy { $0.timestamp == fixedNow })
+        #expect(saved.progressEvents[0].snapshot.currentState == "Tests passed")
+        #expect(saved.progressEvents[1].snapshot.resumePoint == "Release next")
+        #expect(saved.progressEvents[2].summary.contains("active → paused"))
+        #expect(saved.progressHistory == original.progressHistory)
+        #expect(work.tasks.isEmpty)
     }
 }

@@ -38,7 +38,8 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         editItem.submenu = edit
         menu.addItem(editItem)
         NSApp.mainMenu = menu
-        let controller = PanelController()
+        let isDemo = Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") as? Bool == true
+        let controller = isDemo ? ThreadsDemo.makeController() : PanelController()
         self.controller = controller
         monitor = EdgeTriggerMonitor(controller: controller)
         monitor?.start()
@@ -53,6 +54,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         statusItem = item
+        if isDemo { controller.show(animated: false) }
         NSLog("Side Pad started")
     }
 

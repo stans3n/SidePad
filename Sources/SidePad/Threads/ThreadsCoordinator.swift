@@ -8,6 +8,8 @@ enum ActionExecutor {
     }
     static func apply(_ prepared: PreparedIntent, workspace: WorkspaceStore, threads: ThreadStore, confirmed: Bool = false) throws {
         guard !prepared.requiresConfirmation || confirmed else { throw IntentError.confirmationRequired }
+        guard !workspace.isReadOnly else { throw TaskLinkError.invalid(workspace.persistenceError ?? "Task storage is read-only.") }
+        try workspace.verifyPersistence()
         guard sameThreads(threads.threads, prepared.beforeThreads), workspace.tasks == prepared.beforeTasks else { throw IntentError.stale }
         try WorkspaceStore.validateTasks(prepared.afterTasks)
         // Every operation has already run on value copies. Disk conflict checks precede the first write.
@@ -64,11 +66,9 @@ final class ThreadsCoordinator: ObservableObject {
             guard ActionExecutor.sameThreads(beforeThreads, threads.threads), beforeTasks == workspace.tasks,
                   selectedThreadID == selection, settings.provider == providerKind else { throw IntentError.stale }
             let prepared = try IntentValidator.prepare(plan, threads: beforeThreads, tasks: beforeTasks,
-                                                       selectedThreadID: selection, now: now, timeZone: timeZone)
-            if prepared.requiresConfirmation {
-                pending = prepared; pendingPlan = plan; pendingSummary = prepared.summary
-                feedback = "请检查操作预览后确认。"
-            } else { try execute(prepared); return true }
+                                                       selectedThreadID: selection, now: now, timeZone: timeZone, rawInput: text)
+            pending = prepared; pendingPlan = plan; pendingSummary = prepared.summary
+            feedback = "请检查操作预览后确认。确认前不会写入数据。"
         } catch is CancellationError {
             if requestID == id { feedback = "已取消，未应用操作。" }
         } catch {
@@ -79,6 +79,7 @@ final class ThreadsCoordinator: ObservableObject {
 
     func cancel() {
         parsingTask?.cancel(); parsingTask = nil; requestID = nil; isLoading = false
+        discardPending()
         feedback = "已取消，未应用操作。"
     }
 
@@ -107,7 +108,7 @@ final class ThreadsCoordinator: ObservableObject {
     func createThread(title: String, parentID: UUID?) throws -> UUID {
         let plan = IntentPlan(operations: [IntentOperation(operation: .createThread, ref: "temp:manual", parentRef: parentID?.uuidString, title: title)])
         let prepared = try IntentValidator.prepare(plan, threads: threads.threads, tasks: workspace.tasks, selectedThreadID: nil)
-        try execute(prepared)
+        try execute(prepared, confirmed: true)
         return prepared.createdThreadIDs[0]
     }
 
@@ -118,7 +119,7 @@ final class ThreadsCoordinator: ObservableObject {
             ref: "temp:manual", parentRef: parentTaskID?.uuidString, threadRef: threadID?.uuidString,
             title: title, dueDate: due, priority: priority)])
         let prepared = try IntentValidator.prepare(plan, threads: threads.threads, tasks: workspace.tasks, selectedThreadID: threadID)
-        try execute(prepared)
+        try execute(prepared, confirmed: true)
         return prepared.afterTasks.last!.id
     }
 
@@ -133,5 +134,73 @@ final class ThreadsCoordinator: ObservableObject {
         undoStack.removeLast(); canUndo = !undoStack.isEmpty
         if let selectedThreadID, !threads.threads.contains(where: { $0.id == selectedThreadID }) { self.selectedThreadID = nil }
         feedback = "已撤销。"; errorMessage = nil
+    }
+
+    /// A user-submitted log uses one stable ID so retrying a successful form cannot append twice.
+    func logProgress(threadID: UUID?, taskID: UUID?, summary: String, snapshot: ProgressSnapshot,
+                     expectedThread: ThreadRecord?, expectedTask: TaskItem?, eventID: UUID = UUID()) throws {
+        let note = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard threadID != nil || taskID != nil else { throw IntentError.invalid("Choose a Thread or task first.") }
+        let task = taskID.flatMap { id in workspace.tasks.first { $0.id == id } }
+        let thread = threadID.flatMap { id in threads.threads.first { $0.id == id } }
+        let existing = threads.threads.flatMap(\.progressEvents).first { $0.id == eventID }
+            ?? workspace.tasks.lazy.flatMap { $0.progressEvents ?? [] }.first { $0.id == eventID }
+        if let existing {
+            try threads.verifyUnchanged()
+            try workspace.verifyPersistence()
+            let ownerMatches = threadID.map { id in threads.threads.first { $0.id == id }?.progressEvents.contains { $0.id == eventID } == true }
+                ?? (task?.progressEvents?.contains { $0.id == eventID } == true)
+            guard ownerMatches, existing.summary == note, existing.taskID == taskID,
+                  existing.snapshot == snapshot, existing.source == .manual else {
+                throw IntentError.invalid("This progress ID already belongs to a different entry.")
+            }
+            feedback = "这条进展已保存。"; return
+        }
+        guard taskID == nil || (task != nil && task == expectedTask && task?.threadID == threadID),
+              threadID == nil || (thread != nil && thread == expectedThread) else { throw IntentError.stale }
+        guard thread?.status != .archived else { throw IntentError.invalid("Reopen this Thread before logging progress.") }
+        let now = Date()
+        let event = ProgressEvent(id: eventID, timestamp: now, summary: note, source: .manual,
+            taskID: task?.id, taskTitle: task?.title, taskCompleted: task?.isCompleted,
+            snapshot: snapshot, rawInput: summary)
+        try ProgressEvent.validate([event])
+        var updatedThreads = threads.threads
+        var updatedTasks = workspace.tasks
+        if let threadID, let index = updatedThreads.firstIndex(where: { $0.id == threadID }) {
+            updatedThreads[index].progressEvents.append(event)
+            // Task snapshots describe that task. Only a Thread log replaces shared project context.
+            if taskID == nil {
+                updatedThreads[index].currentState = snapshot.currentState
+                updatedThreads[index].nextAction = snapshot.nextAction
+                updatedThreads[index].blockers = snapshot.blockers
+                updatedThreads[index].resumePoint = snapshot.resumePoint
+            }
+            updatedThreads[index].updatedAt = now; updatedThreads[index].lastActivity = now
+        } else if let taskID, let index = updatedTasks.firstIndex(where: { $0.id == taskID }) {
+            updatedTasks[index].progressEvents = (updatedTasks[index].progressEvents ?? []) + [event]
+        }
+        let prepared = PreparedIntent(beforeThreads: threads.threads, afterThreads: updatedThreads,
+            beforeTasks: workspace.tasks, afterTasks: updatedTasks, requiresConfirmation: true,
+            summary: note, createdThreadIDs: [])
+        try execute(prepared, confirmed: true)
+        feedback = "进展已保存，可撤销。"
+    }
+
+    func resumeThread(_ id: UUID) throws -> String {
+        let context = try contextMarkdown(threadID: id)
+        selectedThreadID = id
+        return context
+    }
+
+    func contextMarkdown(threadID: UUID?, taskID: UUID? = nil) throws -> String {
+        // Export only canonical saved data; stale external edits must first be resolved/reloaded.
+        try threads.reload()
+        try workspace.verifyPersistence()
+        let thread = threadID.flatMap { id in threads.threads.first { $0.id == id } }
+        let task = taskID.flatMap { id in workspace.tasks.first { $0.id == id } }
+        guard threadID == nil || thread != nil, taskID == nil || task != nil,
+              thread != nil || task != nil else { throw IntentError.stale }
+        return HandoffMarkdown.render(thread: thread, task: task, threads: threads.threads,
+            tasks: workspace.tasks, directory: threads.directory, sourceURL: thread.map { threads.fileURL(for: $0.id) })
     }
 }

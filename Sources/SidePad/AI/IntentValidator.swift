@@ -63,7 +63,8 @@ enum IntentValidator {
     }
 
     @MainActor static func prepare(_ plan: IntentPlan, threads: [ThreadRecord], tasks: [TaskItem],
-                                  selectedThreadID: UUID?, now: Date = Date(), timeZone: TimeZone = .current) throws -> PreparedIntent {
+                                  selectedThreadID: UUID?, now: Date = Date(), timeZone: TimeZone = .current,
+                                  rawInput: String? = nil) throws -> PreparedIntent {
         // In-process plans (manual/offline) cross the identical schema boundary.
         _ = try decode(JSONEncoder().encode(plan))
         guard plan.schemaVersion == 1 else { throw IntentError.invalid("Unsupported intent schema version.") }
@@ -103,6 +104,26 @@ enum IntentValidator {
                   !title.contains("\n"), !title.contains("\r") else { throw IntentError.invalid("A nonempty single-line title is required.") }
             return title.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        func threadPath(_ id: UUID) -> String {
+            var components: [String] = []
+            var current: UUID? = id
+            while let next = current, let item = updatedThreads.first(where: { $0.id == next }) {
+                components.append(item.title); current = item.parentID
+            }
+            return components.reversed().joined(separator: " → ")
+        }
+        func threadPreview(_ id: UUID) -> String {
+            "\(threadPath(id))\nMarkdown: \(id.uuidString).md"
+        }
+        func contextPreview(_ context: IntentContextUpdate) -> String {
+            let values: [(String, String?)] = [("Summary", context.summary), ("Current State", context.currentState),
+                ("Next Action", context.nextAction), ("Blockers", context.blockers), ("Resume Point", context.resumePoint),
+                ("Notes", context.notes), ("Linked Resources", context.linkedResources)]
+            return values.compactMap { name, value in value.map { "\(name): \($0.isEmpty ? "(clear)" : $0)" } }.joined(separator: "\n")
+        }
+        let dateFormatter = ISO8601DateFormatter()
+        dateFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let eventTime = dateFormatter.string(from: now)
         for operation in plan.operations {
             let keys: Set<String>
             switch operation.operation {
@@ -129,8 +150,10 @@ enum IntentValidator {
                 record.createdAt = now; record.updatedAt = now; record.lastActivity = now
                 operation.context?.apply(to: &record)
                 updatedThreads.append(record); createdThreadIDs.append(id)
-                let parentTitle = parentID.flatMap { parent in updatedThreads.first { $0.id == parent }?.title }
-                lines.append("＋ Thread: \(parentTitle.map { $0 + " → " } ?? "")\(title)")
+                var line = "＋ Thread: \(threadPreview(id))\nStatus: \(record.status.rawValue)"
+                line += "\nParent: \(parentID?.uuidString ?? "none")\nCreated: \(eventTime)"
+                if let context = operation.context { line += "\n" + contextPreview(context) }
+                lines.append(line)
             case .createTask, .createSubtask:
                 let id = try register(operation.ref)
                 let title = try validTitle(operation.title)
@@ -153,46 +176,71 @@ enum IntentValidator {
                     }
                 }
                 let dueDate = try operation.dueDate?.resolved(now: now, deviceTimeZone: timeZone)
+                let priority = operation.priority == 0 ? nil : operation.priority
+                let normalizedTitle = Self.normalizedTaskTitle(title)
+                guard !updatedTasks.contains(where: {
+                    !$0.isCompleted && $0.threadID == threadID && $0.parentTaskID == parentID &&
+                    $0.dueDate == dueDate && ($0.priority == 0 ? nil : $0.priority) == priority &&
+                    Self.normalizedTaskTitle($0.title) == normalizedTitle
+                }) else {
+                    throw IntentError.invalid("An unfinished task named ‘\(title)’ already exists with the same parent, due date and priority. Use the existing task.")
+                }
                 let item = TaskItem(id: id, title: title, createdAt: now,
                                     sortOrder: (updatedTasks.map(\.sortOrder).max() ?? -1) + 1,
                                     threadID: threadID, parentTaskID: parentID, dueDate: dueDate,
-                                    priority: operation.priority == 0 ? nil : operation.priority)
+                                    priority: priority)
                 updatedTasks.append(item)
-                let owner = threadID.flatMap { id in updatedThreads.first { $0.id == id }?.title } ?? "Inbox"
+                let owner = threadID.map(threadPath) ?? "Inbox"
                 let parentTitle = parentID.flatMap { id in updatedTasks.first { $0.id == id }?.title }
                 var line = "＋ \(operation.operation == .createSubtask ? "Subtask" : "Task"): \(owner) → \(parentTitle.map { $0 + " → " } ?? "")\(title)"
-                if let dueDate { line += " · " + Self.localDate(dueDate, timeZone: timeZone) }
+                line += "\nTask ID: \(id.uuidString)\nThread ID: \(threadID?.uuidString ?? "Inbox")"
+                line += "\nParent task: \(parentID?.uuidString ?? "none")"
+                if let dueDate {
+                    let dueZone = operation.dueDate?.timeZone.flatMap(TimeZone.init(identifier:)) ?? timeZone
+                    line += "\nDue: \(Self.localDate(dueDate, timeZone: dueZone)) (\(dueZone.identifier))"
+                } else { line += "\nDue: none" }
+                line += "\nPriority: \(priority.map(String.init) ?? "none")\nCreated: \(eventTime)"
                 lines.append(line)
             case .updateThreadContext, .appendProgressEvent, .changeThreadStatus:
                 guard let reference = operation.target else { throw IntentError.invalid("Target Thread is required.") }
                 // Status changes may reopen archived threads; all other edits require an active record.
                 let id = operation.operation == .changeThreadStatus ? try resolve(reference) : try thread(reference)
                 guard let index = updatedThreads.firstIndex(where: { $0.id == id }) else { throw IntentError.invalid("Target Thread not found.") }
+                let eventSummary: String
                 switch operation.operation {
                 case .updateThreadContext:
                     guard let context = operation.context, !context.isEmpty else { throw IntentError.invalid("Context update is empty.") }
                     context.apply(to: &updatedThreads[index])
-                    let values: [(String, String?)] = [("Summary",context.summary),("Current State",context.currentState),("Next Action",context.nextAction),("Blockers",context.blockers),("Resume Point",context.resumePoint),("Notes",context.notes),("Resources",context.linkedResources)]
-                    lines.append("✎ \(updatedThreads[index].title)\n" + values.compactMap { name, value in value.map { "\(name): \($0.isEmpty ? "(clear)" : $0)" } }.joined(separator: "\n"))
+                    eventSummary = "Context updated"
+                    lines.append("✎ \(threadPreview(id))\n" + contextPreview(context))
                 case .appendProgressEvent:
                     guard let progress = operation.progress, !progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw IntentError.invalid("Progress event is empty.") }
-                    let separator = updatedThreads[index].progressHistory.isEmpty ? "" : "\n"
-                    updatedThreads[index].progressHistory += separator + "- \(localDate(now, timeZone: timeZone)): " + progress.replacingOccurrences(of: "\n", with: "\n  ")
-                    lines.append("✎ \(updatedThreads[index].title) · \(progress)")
+                    eventSummary = progress
+                    lines.append("✎ \(threadPreview(id))\nProgress: \(progress)")
                 case .changeThreadStatus:
                     guard let status = operation.status else { throw IntentError.invalid("Status is required.") }
+                    eventSummary = "Status: \(updatedThreads[index].status.rawValue) → \(status.rawValue)"
                     updatedThreads[index].status = status
-                    lines.append("✎ \(updatedThreads[index].title): \(status.rawValue)")
-                default: break
+                    lines.append("✎ \(threadPreview(id))\n\(eventSummary)")
+                default: throw IntentError.invalid("Unsupported Thread update.")
                 }
                 updatedThreads[index].updatedAt = now; updatedThreads[index].lastActivity = now
+                let event = ProgressEvent(timestamp: now, summary: eventSummary, source: .aiConfirmed,
+                    snapshot: ProgressSnapshot(thread: updatedThreads[index]), rawInput: rawInput)
+                updatedThreads[index].progressEvents.append(event)
+                lines[lines.count - 1] += "\nProgress Event: \(eventTime) · \(eventSummary)"
             }
         }
         try ThreadStore.validateHierarchy(updatedThreads)
         try WorkspaceStore.validateTasks(updatedTasks)
         return PreparedIntent(beforeThreads: threads, afterThreads: updatedThreads, beforeTasks: tasks, afterTasks: updatedTasks,
-                              requiresConfirmation: plan.confidence < 0.85 || plan.operations.contains { !$0.operation.isCreation },
-                              summary: lines.joined(separator: "\n"), createdThreadIDs: createdThreadIDs)
+                              requiresConfirmation: true,
+                              summary: lines.joined(separator: "\n\n"), createdThreadIDs: createdThreadIDs)
+    }
+
+    private static func normalizedTaskTitle(_ title: String) -> String {
+        title.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
     static func localDate(_ date: Date, timeZone: TimeZone) -> String {

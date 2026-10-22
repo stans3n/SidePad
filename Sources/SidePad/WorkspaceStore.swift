@@ -56,6 +56,9 @@ struct TaskItem: Identifiable, Codable, Equatable {
     var parentTaskID: UUID?
     var dueDate: Date?
     var priority: Int?
+    // Standalone notes and completion transitions remain in the existing task snapshot.
+    // Linked project progress lives in Thread Markdown and is joined by this task's UUID.
+    var progressEvents: [ProgressEvent]?
 
     var isToday: Bool { todayDate.map(Calendar.current.isDateInToday) ?? false }
 }
@@ -141,6 +144,9 @@ private struct WorkspaceSnapshot: Codable {
 @MainActor
 final class WorkspaceStore: ObservableObject {
     private static let key = "SidePad.workspace.v4"
+    @Published private(set) var persistenceError: String?
+    @Published var taskError: String?
+    var isReadOnly: Bool { persistenceError != nil }
     @Published var side: DockEdge { didSet { save() } }
     @Published var placement: WindowPlacement { didSet { save() } }
     @Published var floatingWindow: FloatingWindowState? { didSet { save() } }
@@ -170,7 +176,18 @@ final class WorkspaceStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let snapshot = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(WorkspaceSnapshot.self, from: $0) } ?? WorkspaceSnapshot()
+        persistedData = defaults.data(forKey: Self.key)
+        let snapshot: WorkspaceSnapshot
+        if let data = persistedData {
+            do {
+                let decoded = try JSONDecoder().decode(WorkspaceSnapshot.self, from: data)
+                try Self.validateTasks(decoded.tasks)
+                snapshot = decoded
+            } catch {
+                snapshot = WorkspaceSnapshot()
+                persistenceError = "Task storage could not be read. The original SidePad.workspace.v4 data is preserved. Quit SidePad and restore a valid preferences backup before reopening."
+            }
+        } else { snapshot = WorkspaceSnapshot() }
         if case let .docked(edge) = snapshot.placement { side = edge }
         else { side = snapshot.side }
         placement = snapshot.placement
@@ -209,6 +226,15 @@ final class WorkspaceStore: ObservableObject {
     deinit { midnightTimer?.invalidate() }
 
     private let defaults: UserDefaults
+    private var persistedData: Data?
+
+    /// A second app instance or external preferences edit must not be overwritten by stale tasks.
+    func verifyPersistence() throws {
+        guard !isReadOnly else { throw TaskLinkError.invalid(persistenceError ?? "Task storage is read-only.") }
+        guard defaults.data(forKey: Self.key) == persistedData else {
+            throw TaskLinkError.invalid("Task storage changed in another instance. Reopen SidePad to load the latest saved tasks.")
+        }
+    }
 
     private func scheduleDayChange() {
         guard let midnight = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 0, minute: 0),
@@ -224,6 +250,9 @@ final class WorkspaceStore: ObservableObject {
     }
 
     private func save() {
+        guard !isReadOnly else { return }
+        do { try verifyPersistence() }
+        catch { persistenceError = error.localizedDescription; return }
         let clampedWebHeight = webHeightRatio.map {
             min(Double(WindowGeometry.maximumWebHeightRatio),
                 max(Double(WindowGeometry.minimumWebHeightRatio), $0))
@@ -252,7 +281,10 @@ final class WorkspaceStore: ObservableObject {
         snapshot.railWidthPreference = railWidthPreference
         snapshot.showCompletedToday = showCompletedToday
         snapshot.chatGPTAutoSleep = chatGPTAutoSleep
-        if let data = try? JSONEncoder().encode(snapshot) { defaults.set(data, forKey: Self.key) }
+        if let data = try? JSONEncoder().encode(snapshot) {
+            defaults.set(data, forKey: Self.key)
+            persistedData = data
+        }
     }
 
     var webItems: [WebItem] {
@@ -325,23 +357,33 @@ final class WorkspaceStore: ObservableObject {
     var completedTasks: [TaskItem] { tasks.filter(\.isCompleted).sorted { $0.sortOrder < $1.sortOrder } }
 
     func addTask(_ title: String, toToday: Bool) {
+        guard !isReadOnly else { return }
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
         tasks.append(TaskItem(title: value, todayDate: toToday ? Date() : nil, sortOrder: nextOrder()))
     }
 
     func updateTask(_ id: UUID, title: String) {
+        guard !isReadOnly else { return }
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[index].title = value
     }
 
     func toggleCompleted(_ id: UUID) {
-        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        tasks[index].isCompleted.toggle()
+        guard !isReadOnly, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        var updated = tasks
+        updated[index].isCompleted.toggle()
+        let item = updated[index]
+        let event = ProgressEvent(summary: item.isCompleted ? "Task completed" : "Task reopened", source: .taskChange,
+            taskID: item.id, taskTitle: item.title, taskCompleted: item.isCompleted)
+        updated[index].progressEvents = (item.progressEvents ?? []) + [event]
+        do { try replaceTasks(updated); taskError = nil }
+        catch { taskError = "Task change was not saved: \(error.localizedDescription)" }
     }
 
     func setToday(_ id: UUID, _ enabled: Bool) {
+        guard !isReadOnly else { return }
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         if !tasks[index].isCompleted { placeTask(id, inToday: enabled); return }
         tasks[index].todayDate = enabled ? Date() : nil
@@ -353,6 +395,7 @@ final class WorkspaceStore: ObservableObject {
     func clearCompleted() { removeTasks(where: { $0.isCompleted }) }
 
     private func removeTasks(where predicate: (TaskItem) -> Bool) {
+        guard !isReadOnly else { return }
         let original = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
         var remaining = tasks.filter { !predicate($0) }
         let keptIDs = Set(remaining.map(\.id))
@@ -369,6 +412,7 @@ final class WorkspaceStore: ObservableObject {
 
     /// Threads uses the existing canonical task snapshot, including its ordering/completion fields.
     func replaceTasks(_ records: [TaskItem]) throws {
+        try verifyPersistence()
         try Self.validateTasks(records)
         _ = try JSONEncoder().encode(records)
         tasks = records
@@ -377,20 +421,33 @@ final class WorkspaceStore: ObservableObject {
     static func validateTasks(_ records: [TaskItem]) throws {
         guard Set(records.map(\.id)).count == records.count else { throw TaskLinkError.invalid("Duplicate task ID.") }
         let byID = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        var checked = Set<UUID>()
+        var eventIDs = Set<UUID>()
         for record in records {
             guard !record.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   record.priority.map({ (0...3).contains($0) }) ?? true,
                   record.dueDate.map({ $0.timeIntervalSince1970.isFinite }) ?? true else {
                 throw TaskLinkError.invalid("Invalid task title, priority, or date.")
             }
-            var seen: Set<UUID> = [record.id]
-            var parentID = record.parentTaskID
-            while let id = parentID {
-                guard seen.insert(id).inserted, let parent = byID[id], parent.threadID == record.threadID else {
+            let events = record.progressEvents ?? []
+            try ProgressEvent.validate(events)
+            guard events.allSatisfy({ $0.taskID == record.id && eventIDs.insert($0.id).inserted }) else {
+                throw TaskLinkError.invalid("Task progress must reference its owner and use unique event IDs.")
+            }
+            var path = Set<UUID>()
+            var current: UUID? = record.id
+            while let id = current, !checked.contains(id) {
+                guard path.insert(id).inserted, let item = byID[id] else {
                     throw TaskLinkError.invalid("A subtask needs an existing parent in the same Thread; cycles are not allowed.")
                 }
-                parentID = parent.parentTaskID
+                if let parentID = item.parentTaskID {
+                    guard let parent = byID[parentID], parent.threadID == item.threadID else {
+                        throw TaskLinkError.invalid("A subtask needs an existing parent in the same Thread.")
+                    }
+                }
+                current = item.parentTaskID
             }
+            checked.formUnion(path)
         }
     }
 
@@ -403,12 +460,12 @@ final class WorkspaceStore: ObservableObject {
         var updated = tasks
         updated[index].threadID = threadID
         updated[index].parentTaskID = parentTaskID
+        let children = Dictionary(grouping: tasks, by: \.parentTaskID)
         var descendants: Set<UUID> = [id]
-        var changed = true
-        while changed {
-            changed = false
-            for child in tasks where child.parentTaskID.map(descendants.contains) == true {
-                if descendants.insert(child.id).inserted { changed = true }
+        var pending = [id]
+        while let current = pending.popLast() {
+            for child in children[current] ?? [] {
+                if descendants.insert(child.id).inserted { pending.append(child.id) }
             }
         }
         for index in updated.indices where descendants.contains(updated[index].id) { updated[index].threadID = threadID }
@@ -433,7 +490,7 @@ final class WorkspaceStore: ObservableObject {
 
     /// The same ordering path serves drag placement and the existing move menu.
     func placeTask(_ id: UUID, inToday: Bool, relativeTo targetID: UUID? = nil) {
-        guard targetID != id,
+        guard !isReadOnly, targetID != id,
               let source = tasks.first(where: { $0.id == id }), !source.isCompleted else { return }
         let current = inToday ? todayTasks : inboxTasks
         guard targetID == nil || current.contains(where: { $0.id == targetID }) else { return }
@@ -462,7 +519,7 @@ final class WorkspaceStore: ObservableObject {
     }
 
     func moveTask(_ id: UUID, by offset: Int) {
-        guard let item = tasks.first(where: { $0.id == id }) else { return }
+        guard !isReadOnly, let item = tasks.first(where: { $0.id == id }) else { return }
         let section = item.isCompleted ? completedTasks : (item.isToday ? todayTasks : inboxTasks)
         guard let source = section.firstIndex(where: { $0.id == id }),
               section.indices.contains(source + offset) else { return }

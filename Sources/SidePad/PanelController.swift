@@ -59,11 +59,11 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var todayPreferredHeight: CGFloat?
     private var applyingWorkspaceFrame = false
 
-    init(loadPage: Bool = true, store: WorkspaceStore? = nil, threads: ThreadStore? = nil) {
+    init(loadPage: Bool = true, store: WorkspaceStore? = nil, threads: ThreadStore? = nil, aiSettings: AISettingsStore? = nil) {
         self.store = store ?? WorkspaceStore()
         self.threads = threads ?? ThreadStore()
-        aiSettings = AISettingsStore()
-        threadsCoordinator = ThreadsCoordinator(workspace: self.store, threads: self.threads, settings: aiSettings)
+        self.aiSettings = aiSettings ?? AISettingsStore()
+        threadsCoordinator = ThreadsCoordinator(workspace: self.store, threads: self.threads, settings: self.aiSettings)
         threadsViewState = ThreadsViewState()
         webContent = WebContent(loadPage: false)
         panel = SidePadPanel(contentRect: .zero, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
@@ -91,7 +91,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         surface.layer?.borderWidth = 0.5
         surface.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
         let host = NSHostingView(rootView: WorkspaceView(store: self.store, webContent: webContent,
-            threads: self.threads, aiSettings: aiSettings, threadsCoordinator: threadsCoordinator,
+            threads: self.threads, aiSettings: self.aiSettings, threadsCoordinator: threadsCoordinator,
             threadsViewState: threadsViewState,
             hide: { [weak self] in self?.hideFromRail() },
             beginMove: { [weak self] in self?.beginMove(at: $0) },

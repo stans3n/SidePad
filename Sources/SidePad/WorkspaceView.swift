@@ -269,13 +269,25 @@ struct WorkspaceView: View {
     @State private var popoverWebID: UUID?
     @State private var popoverLevel: WebsitePopoverLevel = .controls
     @State private var popoverFromHeader = false
+    @State private var progressTarget: ProgressMemoryTarget?
 
     var body: some View {
         HStack(spacing: 0) {
             if store.side == .right { rail }
             VStack(spacing: 0) {
                 header
+                if let error = store.persistenceError {
+                    Text(error).font(.caption).foregroundStyle(.red)
+                        .textSelection(.enabled).padding(10)
+                }
+                if let error = store.taskError {
+                    HStack {
+                        Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                        Button("Dismiss") { store.taskError = nil }.controlSize(.small)
+                    }.padding(10)
+                }
                 content
+                    .disabled(store.isReadOnly)
                 if store.placement != .floating && store.selection.presentation != .today { webResizeHandle }
             }
             .overlay(alignment: .bottomTrailing) {
@@ -289,6 +301,10 @@ struct WorkspaceView: View {
         .background(Color.clear)
         .sheet(isPresented: $showTaskSheet) { AddTaskView(store: store) }
         .sheet(isPresented: $showWebsiteSheet) { AddWebsiteView(store: store) }
+        .sheet(item: $progressTarget) { target in
+            ProgressMemorySheet(target: target, workspace: store, threads: threads,
+                                coordinator: threadsCoordinator, viewState: threadsViewState)
+        }
         .onChange(of: store.selection) { _, selection in
             if case let .web(id) = selection, id == popoverWebID { return }
             popoverWebID = nil
@@ -375,8 +391,11 @@ struct WorkspaceView: View {
     private var content: some View {
         Group {
             switch store.selection {
-            case .today: TodayView(store: store, preferredHeight: preferredTodayHeight)
-            case .tasks: TasksView(store: store)
+            case .today:
+                TodayView(store: store, preferredHeight: preferredTodayHeight,
+                          openTaskHistory: { progressTarget = .task($0) })
+            case .tasks:
+                TasksView(store: store, openTaskHistory: { progressTarget = .task($0) })
             case .threads:
                 ThreadsView(workspace: store, threads: threads, settings: aiSettings,
                             coordinator: threadsCoordinator, viewState: threadsViewState)
@@ -443,6 +462,7 @@ struct WorkspaceView: View {
                 addTask: { showTaskSheet = true }, addWebsite: { showWebsiteSheet = true })
                 .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
                 .padding(.bottom, RailMetrics.bottomActionPadding)
+                .disabled(store.isReadOnly)
         }
         .padding(.vertical, RailMetrics.verticalPadding)
         .frame(width: RailMetrics.width(store.railWidthPreference))
@@ -569,6 +589,7 @@ struct TaskRow: View {
     @ObservedObject var store: WorkspaceStore
     var addSubtask: (() -> Void)? = nil
     var editDetails: (() -> Void)? = nil
+    var openHistory: (() -> Void)? = nil
     @State private var editing = false
     @State private var title = ""
     @FocusState private var titleFocused: Bool
@@ -597,7 +618,7 @@ struct TaskRow: View {
                 } else {
                     titleView.overlay {
                         TaskDragSurface(id: task.id, title: task.title,
-                            clicked: beginEditing,
+                            clicked: activateTitle,
                             dragBegan: { store.draggedTaskID = task.id },
                             dragEnded: {
                                 store.draggedTaskID = nil
@@ -609,6 +630,7 @@ struct TaskRow: View {
             }
             Menu {
                 Button("Edit") { beginEditing() }
+                if let openHistory { Button("View Progress…", action: openHistory) }
                 if let addSubtask { Button("Add Subtask", action: addSubtask) }
                 if let editDetails { Button("Task Details…", action: editDetails) }
                 Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
@@ -629,6 +651,7 @@ struct TaskRow: View {
         .padding(.vertical, TaskLayout.rowPadding)
         .contextMenu {
             Button("Edit") { beginEditing() }
+            if let openHistory { Button("View Progress…", action: openHistory) }
             if let addSubtask { Button("Add Subtask", action: addSubtask) }
             if let editDetails { Button("Task Details…", action: editDetails) }
             Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
@@ -639,6 +662,10 @@ struct TaskRow: View {
     }
 
     private func beginEditing() { title = task.title; editing = true }
+    private func activateTitle() {
+        if let openHistory { openHistory() }
+        else { beginEditing() }
+    }
     private var titleView: some View {
         Text(task.title)
             .strikethrough(task.isCompleted)
@@ -647,7 +674,8 @@ struct TaskRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 30)
             .contentShape(Rectangle())
-            .onTapGesture { beginEditing() }
+            .onTapGesture { activateTitle() }
+            .help(openHistory == nil ? "Edit task" : "View progress history; use Edit in the task menu to rename")
     }
     private func finishEditing() {
         guard editing else { return }
@@ -712,6 +740,7 @@ private struct TaskSection: View {
     @ObservedObject var store: WorkspaceStore
     var showHeader = true
     var dropToToday: Bool? = nil
+    var openTaskHistory: ((UUID) -> Void)? = nil
     @State private var targeted = false
     private var highlighted: Bool {
         store.draggedTaskID != nil && (targeted || (dropToToday != nil && store.hoveredTaskSection == dropToToday))
@@ -739,7 +768,8 @@ private struct TaskSection: View {
                 .padding(.bottom, 3)
             }
             ForEach(tasks) { task in
-                TaskRow(task: task, store: store)
+                TaskRow(task: task, store: store,
+                        openHistory: openTaskHistory.map { action in { action(task.id) } })
                     .modifier(TaskDragAndDrop(store: store, task: task, toToday: dropToToday))
                 Divider().opacity(0.4)
             }
@@ -820,6 +850,7 @@ private struct NativePage<Content: View>: View {
 struct TodayView: View {
     @ObservedObject var store: WorkspaceStore
     let preferredHeight: (CGFloat) -> Void
+    var openTaskHistory: ((UUID) -> Void)? = nil
     @State private var taskHeight: CGFloat = 0
     @State private var navigationHeight: CGFloat = 0
 
@@ -828,7 +859,7 @@ struct TodayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: TaskLayout.sectionSpacing) {
                     TaskSection(title: "Today", tasks: store.todayPageTasks, store: store,
-                                showHeader: false, dropToToday: true)
+                                showHeader: false, dropToToday: true, openTaskHistory: openTaskHistory)
                         .background {
                             GeometryReader { proxy in
                                 Color.clear
@@ -878,14 +909,18 @@ struct TodayView: View {
 
 struct TasksView: View {
     @ObservedObject var store: WorkspaceStore
+    var openTaskHistory: ((UUID) -> Void)? = nil
     var body: some View {
         NativePage(horizontalInset: TaskLayout.tasksInset, verticalInset: 13) {
             VStack(alignment: .leading, spacing: TaskLayout.sectionSpacing) {
-                TaskSection(title: "Today", tasks: store.todayTasks, store: store, dropToToday: true)
+                TaskSection(title: "Today", tasks: store.todayTasks, store: store, dropToToday: true,
+                            openTaskHistory: openTaskHistory)
                 Divider()
-                TaskSection(title: "Inbox", tasks: store.inboxTasks, store: store, dropToToday: false)
+                TaskSection(title: "Inbox", tasks: store.inboxTasks, store: store, dropToToday: false,
+                            openTaskHistory: openTaskHistory)
                 Divider()
-                TaskSection(title: "Completed", tasks: store.completedTasks, store: store)
+                TaskSection(title: "Completed", tasks: store.completedTasks, store: store,
+                            openTaskHistory: openTaskHistory)
             }
         }
     }

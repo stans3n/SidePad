@@ -92,7 +92,7 @@ struct ThreadMarkdown {
         var sections: [String: Range<String.Index>] = [:]
         var active: (name: String, start: String.Index)?
         var fence: (character: Character, count: Int)?
-        let names = Set(bodyFields.map(\.0))
+        let names = Set(bodyFields.map(\.0) + ["Progress Events"])
         for line in lines.dropFirst(end + 1) {
             let raw = String(source[line.content])
             let text = raw.trimmingCharacters(in: .whitespaces)
@@ -127,6 +127,9 @@ struct ThreadMarkdown {
                 record[keyPath: keyPath] = String(source[range]).trimmingCharacters(in: .newlines)
             }
         }
+        if let range = sections["Progress Events"] {
+            record.progressEvents = try ProgressMarkdown.parse(String(source[range]))
+        }
         return ThreadMarkdown(record: record, source: source, metadata: metadata, sections: sections,
                               metadataEnd: lines[end].full.lowerBound,
                               newline: source.contains("\r\n") ? "\r\n" : "\n")
@@ -138,11 +141,15 @@ struct ThreadMarkdown {
         let order = ["schema_version", "id", "parent_id", "title", "status", "created_at", "updated_at", "last_activity"]
         var text = "---\n" + order.map { "\($0): \(fields[$0]!)\n" }.joined() + "---\n\n# \(record.title)\n\n"
         text += bodyFields.map { "## \($0.0)\n\(record[keyPath: $0.1])\n\n" }.joined()
+        if !record.progressEvents.isEmpty {
+            text += "## Progress Events\n" + (try ProgressMarkdown.serialize(record.progressEvents)) + "\n\n"
+        }
         try validateNarrativeRoundTrip(text, expected: record)
         return text
     }
 
     func updating(_ updated: ThreadRecord) throws -> String {
+        if updated == record { return source }
         let before = try Self.metadataValues(record)
         let after = try Self.metadataValues(updated)
         var edits: [(Range<String.Index>, String)] = []
@@ -164,6 +171,17 @@ struct ThreadMarkdown {
                 additions += "\(newline)## \(name)\(newline)\(updated[keyPath: keyPath])\(newline)"
             }
         }
+        if record.progressEvents != updated.progressEvents {
+            let events = try ProgressMarkdown.serialize(updated.progressEvents, newline: newline)
+            if let range = sections["Progress Events"] {
+                let old = String(source[range])
+                let leading = String(old.prefix(while: { $0.isNewline }))
+                let trailing = String(old.reversed().prefix(while: { $0.isNewline }).reversed())
+                edits.append((range, leading + events + (trailing.isEmpty ? newline + newline : trailing)))
+            } else {
+                additions += "\(newline)## Progress Events\(newline)\(events)\(newline)"
+            }
+        }
         var result = source
         for (range, text) in edits.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) {
             result.replaceSubrange(range, with: text)
@@ -179,6 +197,9 @@ struct ThreadMarkdown {
             guard actual[keyPath: keyPath] == expected[keyPath: keyPath].trimmingCharacters(in: .newlines) else {
                 throw ThreadMarkdownError.invalid("\(name) contains a section boundary or an unclosed code fence. Use ### or deeper headings inside a field, and close fenced code blocks.")
             }
+        }
+        guard try ProgressMarkdown.serialize(actual.progressEvents) == ProgressMarkdown.serialize(expected.progressEvents) else {
+            throw ThreadMarkdownError.invalid("Progress Events did not survive serialization.")
         }
     }
 
