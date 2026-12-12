@@ -19,14 +19,6 @@ protocol NotionHTTPTransport {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
-struct URLSessionNotionTransport: NotionHTTPTransport {
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw MemorySyncError.invalidResponse }
-        return (data, http)
-    }
-}
-
 /// An injectable token source keeps credentials out of Markdown, sync metadata, prompts and logs.
 struct NotionKeychainCredentials {
     private var query: [String: Any] {
@@ -63,7 +55,8 @@ struct NotionKeychainCredentials {
     }
 }
 
-/// No requests happen until explicitly invoked by a sync controller. No background timer or polling.
+/// Legacy Thread JSON contains private project and task references. It has no production
+/// transport or credential source. Retain the adapter for injected compatibility fixtures.
 @MainActor
 final class NotionMarkdownClient: MemoryRemoteRepository {
     static let apiVersion = "2026-03-11"
@@ -72,13 +65,13 @@ final class NotionMarkdownClient: MemoryRemoteRepository {
     private let sleep: (Double) async throws -> Void
     private let maximumAttempts: Int
 
-    init(transport: (any NotionHTTPTransport)? = nil,
-         token: @escaping () throws -> String? = { try NotionKeychainCredentials().read() },
+    init(transport: any NotionHTTPTransport,
+         token: @escaping () throws -> String?,
          maximumAttempts: Int = 3,
          sleep: @escaping (Double) async throws -> Void = { seconds in
              try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
          }) {
-        self.transport = transport ?? URLSessionNotionTransport(); self.token = token; self.maximumAttempts = max(1, min(5, maximumAttempts))
+        self.transport = transport; self.token = token; self.maximumAttempts = max(1, min(5, maximumAttempts))
         self.sleep = sleep
     }
 
