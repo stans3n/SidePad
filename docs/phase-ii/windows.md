@@ -6,7 +6,10 @@ On a new installation SidePad opens a regular, resizable window. A prior SidePad
 
 | Action | How |
 | --- | --- |
-| Attach the workspace | Click the sidebar icon at the top of the window rail. The tooltip names the chosen edge. The status item’s right-click menu also offers Dock to Left and Dock to Right. |
+| Show or hide sidebar labels | Click the sidebar button near the traffic lights or use **⌃⌘S**. A narrow window collapses the sidebar temporarily and keeps your preference. |
+| Attach the workspace | Choose **Dock to Left** or **Dock to Right** near the bottom of the sidebar. The status menu offers both edges. |
+| Open Settings | Press **⌘,** or choose the gear. In a window use **Back** or **⌘[**. In a panel close the separate Settings window. The same category follows mode changes. |
+| Choose a language | In Settings use the language menu at the upper right. A globe replaces the visible name at narrow widths. |
 | Expand the panel | Click the diagonal arrows below the hide chevron. The status menu also offers Expand into Window. |
 | Switch by keyboard | Use **Window → Switch Window / Edge Mode** or **⌥⌘E** when SidePad is receiving keyboard input. |
 | Hide or show | Click the status item. The panel’s chevron hides it. **⌘W** closes the active window or hides the panel. **⌘0** shows the workspace. Closing the normal window keeps the session alive. |
@@ -16,6 +19,14 @@ On a new installation SidePad opens a regular, resizable window. A prior SidePad
 | Control automatic hiding | Choose After pointer leaves with a delay, or On outside click. Editing, dragging, menus, tracked website controls, attached sheets and modal dialogs suspend automatic hiding. |
 
 The native editor, input method, menus and active dialogs handle Escape first. If an unhandled cancellation reaches the panel, it first releases a text responder or otherwise dismisses the panel. Standard Undo, Redo, Cut, Copy, Paste and Select All go through the AppKit responder chain. The baseline exposed the status item and edge activation. Neither version registers a system-wide keyboard shortcut.
+
+## Adaptive workspace on macOS 26.0 and later
+
+The desktop uses a 192 pt labelled sidebar or an 82 pt rail that leaves space for the window controls. Below 702 pt it temporarily steps down to the rail. Both choices are independent of the Edge rail width. Today puts daily tasks beside the notebook with 680 pt of usable content, then stacks them as the window narrows. Threads uses the same threshold for its project browser next to a selected project. The Tasks list and separators share a 700 pt maximum. The WebKit view can use the whole content width.
+
+[SettingsCategoryPicker](../../Sources/SidePad/SettingsCategoryPicker.swift) pairs a native single-selection control with one sliding Liquid Glass capsule. Click or drag to select a category. Releasing outside cancels. Left and Right change the focused selection. Reduce Motion removes movement between selections and Reduce Transparency gives the selection an opaque surface.
+
+[SettingsPresenter](../../Sources/SidePad/SettingsPresenter.swift) owns one transient settings host. Opening it in a window preserves the underlying workspace selection. The covered page releases focus and stops taking input. Back restores the prior responder, including its selection when available. The same host transfers to a reusable standalone window on Edge. Closing the presentation releases its draft credentials.
 
 ## How the workspace stays intact
 
@@ -36,6 +47,10 @@ The panel retains the previous phase’s display-link animation, reversal logic 
 [EdgeTriggerMonitor](../../Sources/SidePad/EdgeTriggerMonitor.swift) uses local and global mouse events. Only a pending pointer-leave deadline arms a one-shot timer. A hidden docked panel has no repeating edge timer. Window mode, visible pinned panels and floating panels remove these monitors. Read-only pointer observation does not register a keyboard listener. A previously loaded website may continue to run its own WebKit work while the panel is hidden.
 
 ## Verification
+
+See the [macOS 26 comparison](../adaptive-layout/README.md) for current builds, fixtures and captures.
+
+### Earlier Phase II results
 
 On 12 December 2026, an isolated SwiftPM Debug build on macOS ran five [WindowPresentationTests](../../Tests/SidePadTests/WindowPresentationTests.swift) and three existing tests with WindowServer available. All eight passed. The sandbox-only run lacked a screen and returned early for live assertions, so only the run with WindowServer counts here. Test fixtures used temporary preferences and synthetic projects.
 

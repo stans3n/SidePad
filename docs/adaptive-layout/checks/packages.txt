@@ -1,0 +1,148 @@
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+Xcode 26.3
+Build version 17C529
+swift-driver version: 1.127.15 Apple Swift version 6.2.4 (swiftlang-6.2.4.1.4 clang-1700.6.4.2)
+Target: arm64-apple-macosx26.0
+SDK 26.2
+sh scripts/build-threads-app.sh
+warning: ~/Library/org.swift.swiftpm/configuration is not accessible or not writable, disabling user-level cache features.
+warning: ~/Library/org.swift.swiftpm/security is not accessible or not writable, disabling user-level cache features.
+warning: ~/Library/Caches/org.swift.swiftpm is not accessible or not writable, disabling user-level cache features.
+warning: '<isolated-build>': failed storing manifest for 'package.651gkv' in cache: attempt to write a readonly database
+Building for debugging...
+[0/13] Write SidePad-entitlement.plist
+[0/13] Copying IntentExamples_v1.json
+[0/13] Copying IntentSchema_v1.json
+[0/13] Copying zh-Hans.json
+[0/13] Copying IntentParser_v2.md
+[1/13] Write sources
+[3/13] Copying IntentParser_v1.md
+[7/13] Copying IntentSchema_v2.json
+[8/13] Copying IntentExamples_v2.json
+[9/13] Write swift-version--58304C5D6DBC2206.txt
+[11/73] Emitting module SidePad
+[12/81] Compiling SidePad TaskLinkError.swift
+[13/81] Compiling SidePad ThreadCheckpoint.swift
+[14/81] Compiling SidePad ThreadMarkdown.swift
+[15/81] Compiling SidePad ThreadModels.swift
+[16/81] Compiling SidePad ThreadOverviewProjection.swift
+[17/81] Compiling SidePad ThreadOverviewViews.swift
+[18/81] Compiling SidePad ThreadStore.swift
+[19/81] Compiling SidePad ThreadsCoordinator.swift
+[20/81] Compiling SidePad AgentHandoff.swift
+[21/81] Compiling SidePad ProjectWorkflowActions.swift
+[22/81] Compiling SidePad ResumeResources.swift
+[23/81] Compiling SidePad DesignSystem.swift
+[24/81] Compiling SidePad EdgeTriggerMonitor.swift
+[25/81] Compiling SidePad MarkdownCommand.swift
+[26/81] Compiling SidePad MarkdownDocumentEditor.swift
+[27/81] Compiling SidePad MarkdownStyler.swift
+[28/81] Compiling SidePad MarkdownTextView.swift
+[29/81] Compiling SidePad AIProvider.swift
+[30/81] Compiling SidePad AISettingsStore.swift
+[31/81] Compiling SidePad AISettingsView.swift
+[32/81] Compiling SidePad CodexCLIProvider.swift
+[33/81] Compiling SidePad CredentialStore.swift
+[34/81] Compiling SidePad DeepSeekProvider.swift
+[35/81] Compiling SidePad IntentPlan.swift
+[36/81] Compiling SidePad IntentValidator.swift
+[37/81] Compiling SidePad OfflineIntentParser.swift
+[38/81] Compiling SidePad FaviconStore.swift
+[39/81] Compiling SidePad InteractionRegion.swift
+[40/81] Compiling SidePad Localization.swift
+[41/81] Compiling SidePad PanelController.swift
+[42/81] Compiling SidePad PanelMaterial.swift
+[43/81] Compiling SidePad SettingsCategoryPicker.swift
+[44/81] Compiling SidePad SettingsPresenter.swift
+[45/81] Compiling SidePad SettingsView.swift
+[46/81] Compiling SidePad SidePadApp.swift
+[47/81] Compiling SidePad AttachmentExtraction.swift
+[48/81] Compiling SidePad AttachmentSettingsView.swift
+[49/81] Compiling SidePad AttachmentStore.swift
+[50/81] Compiling SidePad CaptureComposerView.swift
+[51/81] Compiling SidePad HandoffMarkdown.swift
+[52/81] Compiling SidePad IntentPlanPreviewView.swift
+[53/81] Compiling SidePad ProgressMemory.swift
+[54/81] Compiling SidePad ProgressMemoryViews.swift
+[55/81] Compiling SidePad ThreadsDemo.swift
+[56/81] Compiling SidePad ThreadsView.swift
+[57/81] Compiling SidePad WebContent.swift
+[58/81] Compiling SidePad WindowGeometry.swift
+[59/81] Compiling SidePad WindowPresentation.swift
+[60/81] Compiling SidePad Day.swift
+[61/81] Compiling SidePad DocumentFiles.swift
+[62/81] Compiling SidePad DocumentLibrary.swift
+[63/81] Compiling SidePad ProjectMemoryViews.swift
+[64/81] Compiling SidePad ProjectPinsStore.swift
+[65/81] Compiling SidePad NotionDocumentClient.swift
+[66/81] Compiling SidePad NotionDocumentRemote.swift
+[67/81] Compiling SidePad NotionMarkdownClient.swift
+[68/81] Compiling SidePad NotionMarkdownPolicy.swift
+[69/81] Compiling SidePad ProjectMemoryRepository.swift
+[70/81] Compiling SidePad ProjectMemorySync.swift
+[71/81] Compiling SidePad DocumentSync.swift
+[72/81] Compiling SidePad NotebookPane.swift
+[73/81] Compiling SidePad NotionSettings.swift
+[74/81] Compiling SidePad PlanControls.swift
+[75/81] Compiling SidePad WorkspaceStore.swift
+[76/81] Compiling SidePad WorkspaceView.swift
+[77/81] Compiling SidePad WorkspaceWindow.swift
+[78/81] Compiling SidePad resource_bundle_accessor.swift
+[78/81] Write Objects.LinkFileList
+[79/81] Linking SidePad
+[80/81] Applying SidePad
+Build complete! (22.97s)
+<isolated-build>/.build/SidePad Threads.app: replacing existing signature
+<isolated-build>/.build/SidePad Threads.app
+sh scripts/build-threads-app.sh --demo-v2
+warning: ~/Library/org.swift.swiftpm/configuration is not accessible or not writable, disabling user-level cache features.
+warning: ~/Library/org.swift.swiftpm/security is not accessible or not writable, disabling user-level cache features.
+warning: ~/Library/Caches/org.swift.swiftpm is not accessible or not writable, disabling user-level cache features.
+warning: '<isolated-build>': failed storing manifest for 'package.651gkv' in cache: attempt to write a readonly database
+[0/1] Planning build
+Building for debugging...
+[0/3] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (0.19s)
+<isolated-build>/.build/SidePad Threads V2 Demo.app: replacing existing signature
+<isolated-build>/.build/SidePad Threads V2 Demo.app
+Moved both apps and hid the SwiftPM build directory
+SidePad Threads V2 Demo.app
+SidePad Threads V2 Demo.app: valid on disk
+SidePad Threads V2 Demo.app: satisfies its Designated Requirement
+Identifier=local.SidePad.ThreadsV2Demo
+Signature=adhoc
+TeamIdentifier=not set
+LSMinimumSystemVersion 26.0
+SidePad Threads V2 Demo.app/Contents/MacOS/SidePad:
+Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform MACOS
+    minos 26.0
+      sdk 26.2
+   ntools 1
+     tool LD
+  version 1230.1
+Resources verified at <repository>/.build/Adaptive-Glass-20261212/SidePad Threads V2 Demo.app/Contents/Resources/SidePad_SidePad.bundle/zh-Hans.json
+b3e5594b3328454a9b4ce11e8e4125e7a684db9f5dd42c34eb36ed4cfdefee87  SidePad Threads V2 Demo.app/Contents/MacOS/SidePad
+SidePad Threads.app
+SidePad Threads.app: valid on disk
+SidePad Threads.app: satisfies its Designated Requirement
+Identifier=local.SidePad
+Signature=adhoc
+TeamIdentifier=not set
+LSMinimumSystemVersion 26.0
+SidePad Threads.app/Contents/MacOS/SidePad:
+Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform MACOS
+    minos 26.0
+      sdk 26.2
+   ntools 1
+     tool LD
+  version 1230.1
+Resources verified at <repository>/.build/Adaptive-Glass-20261212/SidePad Threads.app/Contents/Resources/SidePad_SidePad.bundle/zh-Hans.json
+2542cac04937b6e4956d5156e6116bf87501761d59c1e5a93080969bd2cfa851  SidePad Threads.app/Contents/MacOS/SidePad

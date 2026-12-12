@@ -1,5 +1,7 @@
 # SidePad Phase II 交付说明
 
+以下内容记录 Phase II 交付时的状态。当前版本要求 macOS 26.0 及以上，参见[自适应布局与中英文验收](../adaptive-layout/README.md)。
+
 **上阶段已集成到 main**，提交 `315ad672001cd529a19502a620abb4d6bcf70c83`，推送后已核对远端。**Phase II 仅保存在本地 `feature/local-first-notion-workspace`**，未推送或合并。其他分支没有参与集成。
 
 [上阶段改动与集成记录](baseline.md) · [43 项验收、性能与截图](verification.md) · [安全审查](security.md)

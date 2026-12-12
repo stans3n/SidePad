@@ -2,7 +2,7 @@
 
 ## Discovery
 
-SwiftPM builds a macOS 14+ SwiftUI executable using AppKit and a single reusable WKWebView. SidePadApp owns the status item and Settings. PanelController coordinates the NSPanel, EdgeTriggerMonitor and a CADisplayLink. Legacy floating is a detached panel. Edge activation and status menu actions exist. No registered system-wide key combination was found. WorkspaceView owns the rail, task rows and Today height measurement. PadStyle, PadMotion and the existing controls define visual and interaction rules.
+SwiftPM now builds a macOS 26.0+ SwiftUI executable using AppKit and a single reusable WKWebView. SidePadApp owns the status item and routes Settings to the shared presenter. PanelController coordinates the NSPanel, EdgeTriggerMonitor and a CADisplayLink. Legacy floating is a detached panel. Edge activation and status menu actions exist. No registered system-wide key combination was found. WorkspaceView owns the rail, task rows and Today height measurement. PadStyle, PadMotion and the existing controls define visual and interaction rules.
 
 WorkspaceStore validates the v4 preferences snapshot including tasks and sites. Today was a filter on todayDate. ThreadStore checks the library snapshot before Markdown changes and journals multi-file transactions. ThreadsCoordinator bridges edits with task batches. Thread IDs, checkpoint IDs and task UUIDs exist. Project context, resources, progress and export already have local views. AI Capture and attachments have separate confirmation paths. A fixture-tested Notion adapter exports a JSON block and has no connected UI. Reusing that whole export would expose local references.
 
