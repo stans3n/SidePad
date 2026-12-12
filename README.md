@@ -1,60 +1,108 @@
 # SidePad
 
-SidePad is a local-first macOS workspace for daily writing, tasks and long-running projects. Use a regular window for longer sessions or attach the same workspace to a screen edge. Local planning, editing and project handoffs work without an account.
+**0.8.1 (build 11)** · macOS 26+ · English and 简体中文
 
-<img src="docs/acceptance-0.8.1/screenshots/after-today.png" width="720" alt="SidePad daily plan with shared task rows and bilingual Markdown notes in the regular macOS window">
+SidePad keeps the day's tasks and Markdown notes together. Plan in a regular window, then press **⌥⌘E** to move the same workspace to the edge of the screen. Your draft, text selection and undo history travel with it. Daily planning, project checkpoints and handoffs work offline without an account.
 
-[0.8.1 screenshots, tests and performance](docs/acceptance-0.8.1/README.md) · [0.8 interaction checks and screenshots](docs/interaction-0.8/README.md) · [0.7 adaptive layout](docs/adaptive-layout/README.md) · [Phase II guide and verification](docs/phase-ii/README.md) · [Previous interface audit](docs/ui-audit/README.md)
+<img src="docs/acceptance-0.8.1/screenshots/after-today.png" width="720" alt="SidePad showing today's tasks beside a Markdown notebook with English and Chinese text">
 
-## Key Features
+[Edge panel](docs/acceptance-0.8.1/screenshots/after-edge-left.png) · [Projects](docs/acceptance-0.8.1/screenshots/after-project-wide.png) · [Dark mode in Chinese](docs/acceptance-0.8.1/screenshots/after-today-zh-dark.png) · [Before and after](docs/acceptance-0.8.1/README.md)
 
-- **Window and Edge.** Switch with ⌥⌘E, the rail or the menu bar. Keep the same document, selection and editor while moving between modes. [Window guide](docs/phase-ii/windows.md)
-- **Today and Inbox.** Browse dates, reschedule a task, capture a note or file an idea in a project. Write Markdown with native checklist controls and local autosave. [Daily workspace](docs/phase-ii/daily-storage.md)
-- **Projects.** Resume from the latest checkpoint, inspect resources on this Mac and preview a Markdown package before sharing it. [Agent Handoff and MCP](docs/phase-ii/agent-workflow.md)
-- **Optional Notion.** Approve individual daily or project notebooks for two-way text sync or a read-only link to an existing page. Scheduled task rows, project history and attachments remain separate. [Connection and format limits](docs/phase-ii/notion-api.md)
-- **Saved websites and AI Capture.** Keep independent WebKit sessions for the current and most recent site. Sleep, deletion and memory pressure release inactive pages. Submitting a provider request shares your input and selected attachment information. Saved project and task lists are withheld. Review each proposed action before applying it.
+## What's new in 0.8.1
 
-## Tech Stack & Architecture
+- **Plan for the date on screen.** Browse to tomorrow and choose **Add Task…**. The [task sheet](docs/acceptance-0.8.1/screenshots/after-add-task.png) keeps that date even across midnight. Switch to Today, Inbox or another date before saving.
+- **See what remains.** Only tasks count toward progress. A day with just notes or links shows no completion message. When the last task is done, you can [reveal completed tasks](docs/acceptance-0.8.1/screenshots/after-all-done.png) for that day without changing your preference.
+- **Pick up where you were typing.** Cancel either Add sheet to return to the same task field or notebook selection. Website previews use local data while you type. Correcting the address clears the error immediately, and a blank name defaults to the domain.
+- **Make room for writing.** The [narrow notebook](docs/acceptance-0.8.1/screenshots/after-today-small.png) puts storage status and **Aa** on one line. Use **Aa** for formatting and Markdown source. Wider notebooks show the toolbar. The default body text is 14 pt with 3 pt of extra line spacing.
+- **Move between sites.** A thin [loading indicator](docs/acceptance-0.8.1/screenshots/after-web-progress.png) leaves the first row of the page accessible. SidePad keeps up to two web views in memory to preserve input, scroll position and navigation history when you switch back.
+- **Recognize the same controls throughout the app.** The window sidebar, panel rail, [settings](docs/acceptance-0.8.1/screenshots/after-settings-inline.png) and creation sheets share typography, icons and interaction states. A new [paper-and-tab icon](docs/acceptance-0.8.1/screenshots/after-icons.png) identifies SidePad in Finder and the menu bar.
 
-Swift Package Manager builds the app using Apple frameworks. A single SwiftUI tree moves between a titled NSWindow and a nonactivating NSPanel. NSTextView handles marked text and Markdown editing. WorkspaceStore keeps existing task IDs, saved sites and preferences in UserDefaults. ThreadStore retains local Markdown, checkpoints and recovery journals. DocumentLibrary saves individual notebook snapshots under Application Support and verifies per-page grants before any sync. Provider credentials use macOS Keychain.
+## Build and run
 
-[Architecture decisions](docs/phase-ii/architecture.md) · [Thread Markdown and recovery](docs/threads/MARKDOWN_SCHEMA.md) · [Security review](docs/phase-ii/security.md)
-
-## Installation & Usage
-
-Both SidePad and V2 Demo require macOS 26.0 or later. Build with Xcode 26 or later and a macOS 26 or newer SDK. The package uses Swift 5 language mode.
+Use Xcode 26 or later with the macOS 26 or newer SDK. Save any temporary input and quit SidePad before replacing a running copy. Run these commands from the repository root.
 
 ```sh
 sh scripts/build-threads-app.sh
 open .build/SidePad.app
 ```
 
-The main build uses Release and an ad hoc signature for this Mac. Save temporary input and quit SidePad before replacing it. The script verifies the staged app, checks for a running instance and archives older main bundles under `.build/SidePad-Archives/`. Use `sh scripts/build-threads-app.sh --verify-only` to check a build without replacing an app. The product ID remains `local.SidePad`.
+The script builds a Release app with an ad hoc signature for this Mac. It verifies the bundled language files and icons after moving the staged app, checks for a running instance and archives previous main bundles under `.build/SidePad-Archives/`. To check the build without replacing the installed copy, run `sh scripts/build-threads-app.sh --verify-only`.
 
-A fresh installation opens a regular window. An existing workspace retains its edge mode. Click the menu bar icon to show or hide the workspace. Use the window sidebar or Edge rail to switch between Today, Tasks, Projects and saved websites. Use the button next to the traffic lights or **⌃⌘S** to hide or show the whole sidebar at any width. When hidden, pause just inside the left edge for a temporary sidebar. Choose a destination, move away or press Escape to dismiss it. Click the button again to keep it visible. **Dock to Left** or **Dock to Right** attaches the workspace to the selected edge. In Projects, open or create a project, set a next step, and choose **Checkpoint** when you pause. Manual tasks and checkpoints work without an account or API key.
-
-In the regular window, **⌘N** adds a task and **⌥⌘N** adds a website from the File menu, even with the sidebar hidden. The task sheet starts on the date you’re viewing in the daily plan. Choose Today, Inbox or a different date before saving. In a narrow notebook, **Aa** opens formatting and Markdown source controls.
-
-Use **⌘,** for Settings. In Window mode, use **Back** or **⌘[** to resume your previous page. Edge and floating panels share a separate settings window. Click a category to select it. With the control focused, use Left, Right or Space. The language menu at the upper right offers System Default, English and 简体中文. This device preference leaves notes, website content, saved names and AI prompts unchanged.
-
-Click a selected website again or press **⌃⌘W** for website controls. Right-clicking a sleeping site opens its settings without waking it. Use the sidebar’s top area to drag a window, or the short grip below the panel controls to detach a panel. **Expand into Window**, **Add** and **Settings** stay at the bottom.
-
-In Tasks, choose the Inbox type with the plus menu. Use **Shift-Return** for a new line and **Return** to save. Completed items expand from their count. Scheduling a task leaves its deadline unchanged.
-
-In Projects, press **⌘F** to find a project, **Return** to open the first match and **⌘[** to go back. **⌘S** saves a project draft. **⌘Return** saves an open checkpoint or submits a focused AI Capture field for review. Drag the bottom edge of a docked workspace to resize it. Today fits its content and has a separate width control.
-
-To explore an isolated offline project library with Notion connections disabled, run the demo build.
+To try sample projects in a separate offline library with Notion connections disabled, build the demo instead.
 
 ```sh
 sh scripts/build-threads-app.sh --demo-v2
 open '.build/SidePad Threads V2 Demo.app'
 ```
 
-Run `sh scripts/test.sh` for the Swift Testing suite. The default suite uses fixtures for external services. Live provider probes are opt-in.
+## Using SidePad
 
-## Verification status
+### Window and panel
 
-The [0.8.1 report](docs/acceptance-0.8.1/README.md) includes native before-and-after screenshots, Release measurements and outstanding verification. Rebuild the artwork in `Brand/` with `swift scripts/render-brand.swift`. The [macOS 26 layout report](docs/adaptive-layout/README.md) compares the new workspace with Phase II and documents the package and language checks. The [earlier acceptance report](docs/phase-ii/verification.md) includes native window screenshots, startup and memory samples, offline restart checks and a manual checklist. Notion behavior has been tested with mocks and HTTP fixtures. Live account access, desktop handoff, Windows edits, physical input methods and multi-display scenarios require separate verification.
+A new workspace starts in a regular window. Click the control next to the traffic lights to hide the entire sidebar. Pause just inside the left edge to [peek at navigation](docs/acceptance-0.8.1/screenshots/after-peek.png) without resizing the editor. Choose a destination, move away or press Escape to dismiss it. Click the control again to keep the sidebar open.
+
+Click the menu bar icon to show or hide SidePad. Right-click it to choose a page, a saved website or a docking side. Drag the grip below the panel controls to float the panel. **Pin** keeps a docked panel open. **Always on Top** controls window layering. The mode switch, **Add** and **Settings** stay at the bottom while the site list scrolls.
+
+In the regular window, Settings opens over your current page. Docked and floating panels use a separate settings window. Choose **System Default**, **English** or **简体中文** in the language menu. Changing the interface language leaves your notes, site names and AI prompts intact.
+
+### Tasks, projects and websites
+
+- In **Tasks**, use the Inbox type picker to save a task, note, idea, link or unsorted text. Scheduling a task leaves its deadline unchanged. [Daily workspace and storage](docs/phase-ii/daily-storage.md)
+- In **Projects**, choose **New Project…**, set a next step and save a **Checkpoint** when you pause. The bottom action adds a task to the selected project or to the Inbox when no project is selected. Use **Resume Workspace** to reopen mapped resources and **Agent Handoff** to preview a Markdown export. [Project workflow](docs/phase-ii/agent-workflow.md)
+- Click the selected website again to open navigation, refresh, sleep and site settings. Right-click a sleeping site to edit it without waking it. Opening a third site, putting a page to sleep or running low on memory can discard unsent form input.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| ⌥⌘E | Switch between the regular window and panel |
+| ⌃⌘S | Show or hide the window sidebar |
+| ⌘N / ⌥⌘N | Add a task or website from the File menu, even with the sidebar hidden |
+| ⌥⌘← / ⌥⌘→ | Browse the previous or next daily plan |
+| Return / ⇧Return | Save an inline task or insert a new line |
+| ⇧⌘X | Toggle a Markdown checklist item |
+| ⌃⌘W | Open controls for the current website |
+| ⌘, / ⌘[ | Open Settings or go back from inline Settings or a project |
+| ⌘F / Return | Find a project and open the first match |
+| ⌘S / ⌘Return | Save a project draft or an open checkpoint |
+
+## Local data and optional services
+
+- **Local storage.** The bundle ID remains `local.SidePad`. The app reads existing `SidePad.workspace.v4` snapshots. Page selection, panel dimensions and hide delay now save separately, so adjusting them no longer re-encodes all tasks. Project files retain the internal Threads format. [Markdown format and recovery](docs/threads/MARKDOWN_SCHEMA.md)
+- **Notion.** Authorize individual daily or project notebooks for two-way text sync or link an existing page for read-only access. Notebook text includes handwritten checklists. Scheduled task rows, project history and attachments stay separate. [Setup and format limits](docs/phase-ii/notion-api.md)
+- **AI Capture.** Press **⌘Return** in the focused capture field to request a proposal. Online providers receive the submitted text, selected attachment information and date context. SidePad withholds the saved project and task lists. Review each proposal before applying it. [Data handling](docs/phase-ii/security.md)
+- **Websites.** Saved sites use the app's standard WebKit data store. The two-view limit concerns live pages. SidePad does not copy form contents into the workspace snapshot.
+
+## Verification
+
+The 0.8.1 run on macOS 26.7.3 recorded **275 passing tests across 30 suites** and **2 skipped live provider checks**. Native probes exercised windows, panels, keyboard input, offline websites and restart recovery using isolated data.
+
+Switching pages, dragging the hide-delay slider and resizing the panel triggered **zero full task snapshot encodes** at 100, 1,000 and 5,000 tasks. The table shows median times from the second Release run with 5,000 synthetic tasks, six open tasks on today's plan and the completed group collapsed.
+
+| Operation | 0.8.0 | 0.8.1 |
+| --- | ---: | ---: |
+| Switch between Today and Tasks in quick succession | 189.92 ms | 91.49 ms |
+| Drag the hide-delay slider through six positions | 530.53 ms | 19.39 ms |
+| Resize a docked panel by 12 pt | 259.77 ms | 19.68 ms |
+
+Each row covers 12 actions per version, including synchronous layout and display work. Rapid page switches in smaller libraries showed mixed results across the two runs. Keeping a second website alive added about 36.5 MiB of WebContent memory in the offline sample.
+
+[Performance and methodology](docs/acceptance-0.8.1/performance.md) · [Test log](docs/acceptance-0.8.1/checks/tests.txt) · [Native checks and remaining risks](docs/acceptance-0.8.1/README.md) · [Package checks](docs/acceptance-0.8.1/checks/package.txt)
+
+Run the Swift Testing suite and native Release checks in a logged-in macOS session. Keep the demo window in front during the UI probe.
+
+```sh
+sh scripts/test.sh
+SIDEPAD_PROBE_CONFIGURATION=release sh scripts/phase-ii-probe.sh after
+```
+
+The default suite uses service fixtures. Physical input method candidate selection, VoiceOver speech, multiple displays, live Notion round trips and signed-in sites still need separate verification.
+
+## Development
+
+Swift Package Manager builds the app in Swift 5 language mode. A single SwiftUI workspace moves between an AppKit window and panel. The Markdown editor uses NSTextView. To regenerate the [icon assets](Brand/), run `swift scripts/render-brand.swift`.
+
+[Architecture](docs/phase-ii/architecture.md) · [Window guide](docs/phase-ii/windows.md) · [0.8 interaction checks](docs/interaction-0.8/README.md) · [Adaptive layout](docs/adaptive-layout/README.md) · [Phase II verification](docs/phase-ii/verification.md) · [Earlier UI audit](docs/ui-audit/README.md)
 
 ## License
 
