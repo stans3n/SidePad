@@ -68,6 +68,20 @@ struct NotionDocumentTests {
         }
     }
 
+    @Test func replacingVerifiedCredentialStopsReadsAndWrites() async throws {
+        let f = NotionPageFixture()
+        var key = f.key
+        let client = NotionDocumentClient(transport: f, token: { key })
+        try f.enqueue(["object": "user", "id": f.id.uuidString, "type": "bot"])
+        _ = try await client.testConnection()
+        key = "changed-for-the-test"
+        await #expect(throws: NotionDocumentError.notConnected) { try await client.fetch(pageID: f.id) }
+        await #expect(throws: NotionDocumentError.notConnected) {
+            try await client.update(expected: .init(pageID: f.id, markdown: "Before"), markdown: "After")
+        }
+        #expect(f.requests.count == 1)
+    }
+
     @Test func connectingUsesOnlyTheBotEndpointAndCredentialHeaders() async throws {
         let f = NotionPageFixture()
         try f.enqueue(["object": "user", "id": f.id.uuidString, "type": "bot"])
@@ -262,10 +276,14 @@ struct NotionDocumentTests {
     }
 
     @Test func protectedReferencesAndSecretsAreRefusedEvenBeforePreflight() async throws {
+        try NotionMarkdownPolicy.validate("100% complete · 参考https://example.org")
         let f = NotionPageFixture()
         let base = NotionDocumentPage(pageID: f.id, markdown: "")
         for text in ["[私密](sidepad://task/private)", "[spec](../Attachments/file.pdf)", "[file](file:///Users/me/a)",
                      "![preview](https://example.org/a.png)", "file%3A%2F%2F%2Ftmp%2Fitem", "[[private]]",
+                     "摘要https://localhost/redact", "摘要file:///Desktop/local.txt", "C:/Work/Local/notes.txt",
+                     "done 100% file%3A%2F%2F%2Ftmp%2Fitem", "备注file%253A%252F%252F%252FDesktop%252Fitem",
+                     "100% complete: https://demo.test/path?uri=%2FUsers%2Ftest%2Ffoo",
                      "ssh://host", "/Users/me/repo", "C:\\Users\\me", "https://localhost/secret",
                      "[a](http://127.0.0.1:8080)", "[v6](https://[::1]/private)", "[empty](https://)",
                      "https://name:password@example.org", "<synced_block />",

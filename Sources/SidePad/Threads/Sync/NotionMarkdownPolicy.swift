@@ -60,15 +60,27 @@ enum NotionMarkdownPolicy {
     private static func containsProtectedData(_ markdown: String) -> Bool {
         // These checks apply even inside a code block. They supplement isolation
         // of local model fields. A text scanner cannot recognize arbitrary secrets.
-        let text = markdown.removingPercentEncoding ?? markdown
+        var text = markdown
+        for _ in 0..<2 {
+            if protectedText(text) { return true }
+            guard matches(#"%[0-9a-f]{2}"#, in: text) else { return false }
+            // Prose such as "100% done" must not disable decoding of links.
+            let escaped = text.replacingOccurrences(of: #"%(?![0-9a-fA-F]{2})"#, with: "%25", options: .regularExpression)
+            guard let decoded = escaped.removingPercentEncoding else { return true }
+            text = decoded
+        }
+        return protectedText(text) || matches(#"%[0-9a-f]{2}"#, in: text)
+    }
+
+    private static func protectedText(_ text: String) -> Bool {
         guard text != "" else { return false }
-        if matches(#"(?:^|[^a-z0-9])(?:ntn_|secret_)[a-z0-9_-]{8,}|(?:^|[\s(])(?:~|\.\.)/|/(?:users|private|volumes|home|tmp|var|mnt)/|[a-z]:[\\]|\\\\"#, in: text)
-            || matches(#"\b(?:sidepad|attachment|file|javascript|ssh|smb|obsidian|x-apple|x-callback-url):|\bdata:[^\s,]*,|x-amz-(?:signature|credential)=|(?:^|\s)#[ ]SidePad project memory"#, in: text)
+        if matches(#"(?:^|[^a-z0-9])(?:ntn_|secret_)[a-z0-9_-]{8,}|(?<![a-z0-9])(?:~|\.\.)/|/(?:users|private|volumes|home|tmp|var|mnt)/|(?<![a-z])[a-z]:[\\/]|\\\\"#, in: text)
+            || matches(#"(?<![a-z0-9])(?:sidepad|attachment|file|javascript|ssh|smb|obsidian|x-apple|x-callback-url):|(?<![a-z0-9])data:[^\s,]*,|x-amz-(?:signature|credential)=|(?:^|\s)#[ ]SidePad (?:project memory|(?:Agent )?Handoff)|handoff_schema_version:"#, in: text)
             || AttachmentExtraction.redactSecrets(text) != text { return true }
         guard text.contains("://") else { return false }
         // Include an empty authority in the matches. Truncated links and
         // bracketed IPv6 literals must fail the same checks as ordinary hosts.
-        let urls = try! NSRegularExpression(pattern: #"(?i)\b[a-z][a-z0-9+.-]{0,31}://[^\s<>"()]*"#)
+        let urls = try! NSRegularExpression(pattern: #"(?i)(?<![a-z0-9])[a-z][a-z0-9+.-]{0,31}://[^\s<>"()]*"#)
         for match in urls.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let range = Range(match.range, in: text), safeLink(String(text[range])) else { return true }
         }

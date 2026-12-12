@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import Testing
 @testable import SidePad
 
@@ -11,6 +12,7 @@ private final class PageFixture: NotionDocumentRemote {
     var fetchError: NotionDocumentError?
     var updateError: NotionDocumentError?
     var afterFetch: (() -> Void)?
+    var beforeDispatch: (() throws -> Void)?
     var afterWrite: (() -> Void)?
     var loseResponse = false
 
@@ -21,9 +23,11 @@ private final class PageFixture: NotionDocumentRemote {
         afterFetch?()
         return page
     }
-    func update(expected: NotionDocumentPage, markdown: String) async throws -> NotionDocumentPage {
+    func update(expected: NotionDocumentPage, markdown: String, beforeSend: () throws -> Void) async throws -> NotionDocumentPage {
         if let updateError { throw updateError }
         guard page == expected else { throw NotionDocumentError.conflict }
+        try beforeDispatch?()
+        try beforeSend()
         writes.append(markdown)
         page = .init(pageID: page.pageID, markdown: markdown)
         afterWrite?()
@@ -55,7 +59,11 @@ struct DocumentLibraryTests {
     @Test func localAutosaveSurvivesRestartWithNoQueueOrTransport() async throws {
         try await fixture { library, doc, fake in
             for n in 1...100 { doc.edit("本地 English \(n)\n- [x] 完成") }
-            try await Task.sleep(for: .milliseconds(550))
+            // The full suite also exercises native windows on MainActor.
+            // Wait for the real autosave rather than racing its wake-up.
+            for _ in 0..<120 where doc.dirty {
+                try await Task.sleep(for: .milliseconds(25))
+            }
             #expect(doc.saveError == nil && !doc.dirty)
             #expect(library.settings.grants.isEmpty && library.jobs.isEmpty)
             let other = DocumentLibrary(directory: library.files.directory, remote: fake)
@@ -67,6 +75,34 @@ struct DocumentLibraryTests {
             #expect(fake.reads == 0 && fake.writes.isEmpty)
             let attributes = try FileManager.default.attributesOfItem(atPath: library.files.url(doc.id).path)
             #expect(attributes[.posixPermissions] as? Int == 0o600)
+        }
+    }
+
+    @Test func automaticQueueDebouncesEditsAndRefreshesAfterEdgeReturn() async throws {
+        try await fixture { base, idle, fake in
+            let library = DocumentLibrary(directory: base.files.directory, remote: fake)
+            defer { library.stop() }
+            let doc = library.document(idle.id)
+            library.observe(doc, visible: true)
+            try bind(library, doc, fake)
+            @MainActor func waitForQueue() async throws {
+                for _ in 0..<150 {
+                    if library.jobs.isEmpty && !doc.dirty && !doc.syncing { return }
+                    try await Task.sleep(for: .milliseconds(40))
+                }
+                Issue.record("The synthetic queue did not settle")
+            }
+            try await waitForQueue()
+            #expect(fake.writes == ["Local"])
+            for n in 1...40 { doc.edit("修改 \(n)") }
+            try await waitForQueue()
+            #expect(fake.writes == ["Local", "修改 40"] && fake.reads == 2)
+            fake.change("Return from Notion")
+            library.refreshOnReturn()
+            library.resume()
+            for _ in 0..<20 { library.resume() }
+            try await waitForQueue()
+            #expect(doc.record.body == "Return from Notion" && fake.reads == 3)
         }
     }
 
@@ -173,9 +209,11 @@ struct DocumentLibraryTests {
             doc.editing = true
             await library.reconcile(doc)
             #expect(doc.record.body == "Local" && doc.needsReview)
+            let reopened = DocumentLibrary(directory: library.files.directory, remote: fake, automated: false)
+            #expect(reopened.document(doc.id).needsReview)
             doc.editing = false
             await library.reconcile(doc)
-            #expect(doc.record.body == "远程修改")
+            #expect(doc.record.body == "远程修改" && !doc.needsReview)
             fake.change("Other remote")
             fake.afterFetch = { doc.edit("Typing during request") }
             await library.reconcile(doc)
@@ -257,6 +295,86 @@ struct DocumentLibraryTests {
             #expect(doc.record.body == "Local" && doc.record.mirror?.conflict?.isEditable == false)
             #expect(throws: NotebookError.self) { try library.resolve(doc, reviewed: doc.record, result: "Unsafe") }
             #expect(fake.writes.isEmpty)
+        }
+    }
+
+    @Test func permissionAndBodyAreRecheckedImmediatelyBeforeDispatch() async throws {
+        try await fixture { library, doc, fake in
+            try bind(library, doc, fake)
+            fake.beforeDispatch = { doc.edit("Revised while reading") }
+            await library.reconcile(doc)
+            #expect(fake.writes.isEmpty && doc.record.mirror?.sent == nil)
+            fake.beforeDispatch = {
+                let other = DocumentLibrary(directory: library.files.directory, remote: fake, automated: false)
+                try other.detach(other.document(doc.id))
+            }
+            await library.reconcile(doc)
+            #expect(fake.writes.isEmpty && doc.syncError != nil)
+        }
+    }
+
+    @Test func restoredAuthorizationCannotQueuePrivateTextTypedWithoutManifest() async throws {
+        try await fixture { library, doc, fake in
+            try bind(library, doc, fake)
+            let manifest = library.files.manifest
+            let bytes = try Data(contentsOf: manifest)
+            try FileManager.default.removeItem(at: manifest)
+            let local = DocumentLibrary(directory: library.files.directory, remote: fake, automated: false)
+            let current = local.document(doc.id)
+            #expect(local.effective(current) == .local)
+            current.edit("Written while private")
+            #expect(current.flush() && current.record.mirror == nil)
+            try bytes.write(to: manifest)
+            let restored = DocumentLibrary(directory: library.files.directory, remote: fake, automated: false)
+            let copy = restored.document(doc.id)
+            await restored.reconcile(copy)
+            #expect(restored.effective(copy) == .local && fake.writes.isEmpty && fake.reads == 0)
+        }
+    }
+
+    @Test func blockedManifestWriteStillRevokesOwnKey() async throws {
+        try await fixture { library, doc, fake in
+            try bind(library, doc, fake)
+            let fd = open(library.files.directory.path, O_RDONLY | O_DIRECTORY)
+            try #require(fd >= 0)
+            defer { close(fd) }
+            try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
+            defer { flock(fd, LOCK_UN) }
+            var removed = false
+            library.disconnect { removed = true }
+            #expect(removed && !library.connected)
+            #expect(library.message?.contains("Could not persist") == true)
+            await library.reconcile(doc)
+            #expect(fake.reads == 0 && fake.writes.isEmpty)
+        }
+    }
+
+    @Test func staleDisconnectLeavesTheActiveCredentialAlone() async throws {
+        try await fixture { library, doc, fake in
+            try library.authorize(bot: fake.bot)
+            let other = DocumentLibrary(directory: library.files.directory, remote: fake, automated: false)
+            try bind(library, doc, fake)
+            var removed = false
+            other.disconnect { removed = true }
+            #expect(!removed && !other.connected)
+            #expect(library.connected && library.effective(doc) == .sync)
+        }
+    }
+
+    @Test func blankRemoteRequiresReviewAndStopLeavesNoJobs() async throws {
+        try await fixture { library, doc, fake in
+            try bind(library, doc, fake)
+            await library.reconcile(doc)
+            fake.change("  \n")
+            await library.reconcile(doc)
+            #expect(doc.record.mirror?.conflict != nil && doc.record.body == "Local")
+            try library.detach(doc)
+            let active = DocumentLibrary(directory: library.files.directory, remote: fake)
+            let copy = active.document(doc.id)
+            try bind(active, copy, fake)
+            copy.edit("Closing")
+            active.stop()
+            #expect(active.jobs.isEmpty && !copy.dirty)
         }
     }
 

@@ -4,7 +4,7 @@ import AppKit
 protocol NotionDocumentRemote {
     func testConnection() async throws -> UUID
     func fetch(pageID: UUID) async throws -> NotionDocumentPage
-    func update(expected: NotionDocumentPage, markdown: String) async throws -> NotionDocumentPage
+    func update(expected: NotionDocumentPage, markdown: String, beforeSend: () throws -> Void) async throws -> NotionDocumentPage
 }
 
 /// A read-only result is never an upload base, even when it looks like an empty page.

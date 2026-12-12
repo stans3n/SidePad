@@ -23,6 +23,7 @@ struct NotebookPane: View {
             if state.issue == NotionDocumentError.offline.localizedDescription { return ("Offline", "wifi.slash") }
             return (doc.linked ? "Check preview" : "Sync paused", "exclamationmark.triangle")
         }
+        if doc.needsReview { return ("Remote changes", "arrow.down.circle") }
         if state.pending { return ("Pending sync", "clock") }
         return doc.linked ? ("Linked page", "link") : ("Synced", "checkmark.icloud")
     }
@@ -40,7 +41,7 @@ struct NotebookPane: View {
                 }.buttonStyle(PadRowStyle()).help("Document storage and sync")
                 if let state = doc.record.mirror {
                     Button {
-                        if !doc.linked && (doc.dirty || doc.syncing || state.pending || state.conflict != nil || state.issue != nil) {
+                        if !doc.linked && (doc.dirty || doc.syncing || doc.needsReview || state.pending || state.conflict != nil || state.issue != nil) {
                             confirmOpen = true
                         } else { open(state.grant.page) }
                     } label: {
@@ -57,12 +58,16 @@ struct NotebookPane: View {
                 PadNotice(message: error)
                 if doc.dirty { Button("Retry Local Save") { doc.flush() } }
             }
+            if doc.needsReview {
+                Text("Notion has changes. Finish editing to check both versions.")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
+            }
             if doc.linked && (doc.record.mirror?.base ?? "").isEmpty {
                 Text(doc.record.mirror?.issue ?? "Read-only page. Refresh or open in Notion to see the latest content.")
                     .font(PadStyle.secondary).foregroundStyle(.secondary).frame(maxHeight: .infinity, alignment: .topLeading)
             } else {
                 MarkdownDocumentEditor(text: Binding(get: { doc.record.preview }, set: { doc.edit($0) }),
-                    documentID: doc.id.id + (doc.linked ? ".linked" : ""), label: title,
+                    documentID: doc.id.id + "." + (doc.record.mirror?.grant.id.uuidString ?? "local"), label: title,
                     readOnly: doc.linked || doc.unreadable) { focused in
                         doc.focus(focused)
                         focusChanged(focused)
@@ -175,7 +180,7 @@ private struct DocumentStorageSheet: View {
         Text(review.mode.rawValue).font(PadStyle.heading)
         Text(NotionPageLink.webURL(for: review.page).absoluteString).textSelection(.enabled)
         if review.mode == .sync {
-            Text("Allow this notebook and future edits to sync both ways. Anyone with page access may read them. A checklist typed here is part of the text. Private task rows are excluded.")
+            Text("Allow this notebook and future edits to sync both ways. Anyone with page access may read them. A checklist typed here is part of the text. Private task rows are excluded. Broad or ambiguous replacements may require editing in Notion.")
             preview("Text to share", review.body)
         } else {
             Text("Cache a read-only preview. This notebook’s existing text remains on this Mac and will be visible again after unlinking.")

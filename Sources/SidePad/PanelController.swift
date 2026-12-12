@@ -34,7 +34,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private let panelMount = NSView()
     var window: NSWindow { workspaceWindow.window }
     private var isEdge: Bool { presentation.mode == .edge }
-    private var activeWindow: NSWindow { isEdge ? panel : window }
+    var activeWindow: NSWindow { isEdge ? panel : window }
     private var pendingSwitch: (mode: WorkspaceMode, edge: DockEdge?, animated: Bool)?
     private var switching = false
     var activateMode: ((WorkspaceMode) -> Void)?
@@ -277,6 +277,10 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { workspaceWindow.undo }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        if (notification.object as? NSWindow) === panel { store.documents.resume() }
+    }
+
     func toggleMode() {
         // A second request cancels a deferred switch, including during full-screen exit.
         if pendingSwitch != nil { cancelSwitch(); return }
@@ -404,6 +408,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         if !isEdge {
             workspaceWindow.show()
+            store.documents.resume()
             return
         }
         guard !isShown else { return }
@@ -418,6 +423,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         panelShown = true
         panel.orderFrontRegardless()
+        store.documents.resume()
         if !isFloating { transition(to: visibleFrame, animated: animated) }
         interactionChanged.send()
     }

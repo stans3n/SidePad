@@ -50,11 +50,12 @@ struct LibrarySettings: Codable, Equatable {
     var version = 1
     var rules = StorageRules()
     var bot: UUID?
+    var keychainID: UUID?
     var grants: [PageGrant] = []
     var preferDesktop = true
 
     func validate() throws {
-        guard version == 1, Set(grants.map(\.page)).count == grants.count,
+        guard version == 1, bot == nil || keychainID != nil, Set(grants.map(\.page)).count == grants.count,
               Set(grants.map(\.document)).count == grants.count,
               grants.allSatisfy({ $0.connection == bot && [.sync, .linked].contains($0.mode) })
         else { throw NotebookError.invalid }
@@ -67,6 +68,7 @@ struct PageMirror: Codable, Equatable {
     var lastChecked: Date?
     var conflict: NotionDocumentPage?
     var pending = true
+    var waitingForEditor: Bool?
     var sent: String?
     var attempts = 0
     var retryAt: Date?

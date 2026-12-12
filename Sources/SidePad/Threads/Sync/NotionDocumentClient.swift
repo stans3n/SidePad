@@ -6,18 +6,23 @@ import Foundation
 final class NotionDocumentClient: NotionDocumentRemote {
     static let apiVersion = "2026-12-01"
     private let transport: any NotionHTTPTransport
+    // Exists only in memory. A different Keychain value must be tested
+    // against the same authorized bot before any page operation.
+    private var verifiedKey: String?
     private let token: () throws -> String?
 
     init(transport: (any NotionHTTPTransport)? = nil,
-         token: @escaping () throws -> String? = { try NotionKeychainCredentials().read() }) {
+         token: @escaping () throws -> String?) {
         self.transport = transport ?? EphemeralTransport()
         self.token = token
     }
 
     func testConnection() async throws -> UUID {
         struct Bot: Decodable { let object, type: String; let id: UUID }
-        let bot: Bot = try await request("users/me", key: credential())
+        let key = try credential(checkIdentity: false)
+        let bot: Bot = try await request("users/me", key: key)
         guard bot.object == "user", bot.type == "bot" else { throw NotionDocumentError.invalidResponse }
+        verifiedKey = MemoryRevision.hash(key)
         return bot.id
     }
 
@@ -25,7 +30,7 @@ final class NotionDocumentClient: NotionDocumentRemote {
         try await read(pageID, key: credential())
     }
 
-    func update(expected: NotionDocumentPage, markdown: String) async throws -> NotionDocumentPage {
+    func update(expected: NotionDocumentPage, markdown: String, beforeSend: () throws -> Void = {}) async throws -> NotionDocumentPage {
         guard expected.isEditable else { throw NotionDocumentError.unsupportedContent }
         try NotionMarkdownPolicy.validate(markdown)
         let key = try credential()
@@ -41,6 +46,7 @@ final class NotionDocumentClient: NotionDocumentRemote {
 
         let body = try NotionMarkdownPolicy.command(from: latest.markdown, to: markdown)
         guard try credential() == key else { throw NotionDocumentError.notConnected }
+        try beforeSend()
         let result: Markdown = try await request("pages/\(expected.pageID.uuidString.lowercased())/markdown",
                                                  key: key, body: body)
         // A nominal 200 can still contain parser warnings or a partial change.
@@ -175,10 +181,15 @@ final class NotionDocumentClient: NotionDocumentRemote {
         return true
     }
 
-    private func credential() throws -> String {
+    private func credential(checkIdentity: Bool = true) throws -> String {
         try Task.checkCancellation()
         guard let key = try? token(), !key.isEmpty, key.utf8.count <= 8_192,
               key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw NotionDocumentError.notConnected }
+        if checkIdentity {
+            if let verifiedKey {
+                guard MemoryRevision.hash(key) == verifiedKey else { throw NotionDocumentError.notConnected }
+            } else if transport is EphemeralTransport { throw NotionDocumentError.notConnected }
+        }
         return key
     }
 

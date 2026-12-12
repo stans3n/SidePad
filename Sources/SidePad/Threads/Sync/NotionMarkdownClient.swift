@@ -21,9 +21,10 @@ protocol NotionHTTPTransport {
 
 /// An injectable token source keeps credentials out of Markdown, sync metadata, prompts and logs.
 struct NotionKeychainCredentials {
+    let account: UUID
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "local.SidePad.Notion", kSecAttrAccount as String: "integration",
+         kSecAttrService as String: "local.SidePad.Notion", kSecAttrAccount as String: account.uuidString,
          kSecAttrSynchronizable as String: false]
     }
     func read() throws -> String? {

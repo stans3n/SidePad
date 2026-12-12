@@ -16,7 +16,7 @@ final class Notebook: ObservableObject {
     weak var library: DocumentLibrary?
     var id: NotebookID { record.id }
     var linked: Bool { record.mirror?.grant.mode == .linked }
-    var needsReview = false
+    var needsReview: Bool { record.mirror?.waitingForEditor == true }
 
     init(id: NotebookID, library: DocumentLibrary) {
         self.files = library.files
@@ -37,6 +37,12 @@ final class Notebook: ObservableObject {
     /// interval. Continued typing cannot push the write indefinitely into the future.
     func edit(_ text: String) {
         guard !unreadable, !linked, !text.utf8.elementsEqual(record.body.utf8) else { return }
+        if let grant = record.mirror?.grant, library?.authorized(self, grant) != true {
+            // A lost/restored manifest must not retroactively authorize typing
+            // done while the UI showed Local Only.
+            record.mirror = nil
+            record.choice = .local
+        }
         record.body = text
         record.modified = Date()
         if record.mirror != nil {
@@ -89,10 +95,7 @@ final class Notebook: ObservableObject {
         editing = value
         if !value {
             flush()
-            if needsReview {
-                needsReview = false
-                library?.refresh(self)
-            }
+            if needsReview { library?.refresh(self) }
         }
     }
 }
@@ -100,7 +103,11 @@ final class Notebook: ObservableObject {
 @MainActor
 final class DocumentLibrary: ObservableObject {
     let files: DocumentFiles
-    let remote: any NotionDocumentRemote
+    private let injected: (any NotionDocumentRemote)?
+    lazy var remote: any NotionDocumentRemote = injected ?? NotionDocumentClient(token: { [weak self] in
+        guard let self, self.connected, let account = self.settings.keychainID else { throw NotebookError.denied }
+        return try NotionKeychainCredentials(account: account).read()
+    })
     let allowConnection: Bool
     let automated: Bool
     @Published private(set) var settings = LibrarySettings()
@@ -114,6 +121,7 @@ final class DocumentLibrary: ObservableObject {
     private var lastActivation: Date?
     private var active = Set<NotebookID>()
     private var connectAttempt = UUID()
+    var projectAvailable: ((UUID) -> Bool)?
     var authenticatedBot: UUID?
     var jobs: [NotebookID: Task<Void, Never>] = [:]
     var generations: [NotebookID: UUID] = [:]
@@ -124,7 +132,7 @@ final class DocumentLibrary: ObservableObject {
     init(directory: URL, remote: (any NotionDocumentRemote)? = nil, allowConnection: Bool = true,
          automated: Bool = true) {
         files = DocumentFiles(directory: directory.standardizedFileURL)
-        self.remote = remote ?? NotionDocumentClient()
+        self.injected = remote
         self.allowConnection = allowConnection
         self.automated = automated
         do {
@@ -132,6 +140,9 @@ final class DocumentLibrary: ObservableObject {
             try saved?.validate()
             if let saved { settings = saved }
             settingsRevision = hash
+            if settings.bot == nil && settings.keychainID != nil {
+                message = "A previous disconnect did not finish. Remove the remaining Keychain entry."
+            }
         } catch {
             settingsBlocked = true
             message = "Storage settings cannot be read. Sync is disabled. The original file is unchanged."
@@ -143,25 +154,29 @@ final class DocumentLibrary: ObservableObject {
         for (center, name) in [(NotificationCenter.default, NSApplication.didBecomeActiveNotification),
                                (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)] {
             center.publisher(for: name).receive(on: RunLoop.main).sink { [weak self] _ in
-                self?.resume()
+                self?.resume(recoverQueue: name == NSWorkspace.didWakeNotification)
             }.store(in: &notifications)
         }
         NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)
             .sink { [weak self] _ in self?.flushAll() }.store(in: &notifications)
-        resume()
+        resume(recoverQueue: true)
     }
 
     func refreshOnReturn() { lastActivation = nil }
 
-    func resume(now: Date = Date()) {
+    func resume(now: Date = Date(), recoverQueue: Bool = false) {
         guard connected, automated else { return }
-        let checkActive = lastActivation.map { now.timeIntervalSince($0) > 20 } ?? true
+        guard recoverQueue || lastActivation.map({ now.timeIntervalSince($0) > 20 }) ?? true else { return }
         lastActivation = now
-        for grant in settings.grants {
+        // Only launch and wake need to reconstruct the persistent queue.
+        // Ordinary returns must not churn through old notebooks on disk.
+        let candidates = recoverQueue ? settings.grants : active.compactMap { sessions[$0]?.record.mirror?.grant }
+        for grant in candidates {
+            guard jobs[grant.document] == nil else { continue }
             let doc = document(grant.document)
             guard let state = doc.record.mirror, state.grant == grant, state.conflict == nil, !doc.syncing else { continue }
-            if (state.sent != nil && state.issue == nil) || (state.pending && (state.issue == nil || state.retryAt != nil)) ||
-                (checkActive && active.contains(doc.id)) {
+            if state.retryAt != nil || ((state.sent != nil || state.pending || doc.needsReview) && state.issue == nil)
+                || active.contains(doc.id) {
                 enqueue(doc, delay: 1)
             }
         }
@@ -171,7 +186,7 @@ final class DocumentLibrary: ObservableObject {
         if visible {
             active.insert(doc.id)
             if connected, automated, let mirror = doc.record.mirror, mirror.conflict == nil,
-               mirror.lastChecked.map({ Date().timeIntervalSince($0) > 60 }) ?? true {
+               doc.needsReview || (mirror.lastChecked.map({ Date().timeIntervalSince($0) > 60 }) ?? true) {
                 enqueue(doc, delay: 1)
             }
         } else {
@@ -207,8 +222,8 @@ final class DocumentLibrary: ObservableObject {
     func stop() {
         notifications.removeAll()
         connectAttempt = UUID()
-        for id in Array(jobs.keys) { cancel(id) }
         flushAll()
+        for id in Array(jobs.keys) { cancel(id) }
     }
 
     private func saveSettings(_ next: LibrarySettings) throws {
@@ -251,20 +266,25 @@ final class DocumentLibrary: ObservableObject {
                   key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw NotionDocumentError.notConnected }
             let bot = try await NotionDocumentClient(token: { key }).testConnection()
             guard !Task.isCancelled, attempt == connectAttempt else { return }
-            try NotionKeychainCredentials().save(key)
-            do { try authorize(bot: bot) }
-            catch { try? NotionKeychainCredentials().remove(); throw error }
+            try files.verify(files.manifest, settingsRevision)
+            guard settings.keychainID == nil else { throw NotionDocumentError.notConnected }
+            let account = UUID()
+            let vault = NotionKeychainCredentials(account: account)
+            try vault.save(key)
+            do { try authorize(bot: bot, account: account) }
+            catch { try? vault.remove(); throw error }
             message = "Connection verified. Each page needs separate approval."
         } catch { message = (error as? NotionDocumentError ?? .notConnected).localizedDescription }
     }
 
-    func authorize(bot: UUID) throws {
+    func authorize(bot: UUID, account: UUID = UUID()) throws {
         guard allowConnection, settings.bot == nil else { throw NotebookError.denied }
         var next = settings
         next.bot = bot
+        next.keychainID = account
         next.grants = []
         try saveSettings(next)
-        authenticatedBot = bot
+        authenticatedBot = nil
     }
 
     func testConnection() async {
@@ -286,7 +306,7 @@ final class DocumentLibrary: ObservableObject {
         }
     }
 
-    func disconnect(removeToken: () throws -> Void = { try NotionKeychainCredentials().remove() }) {
+    func disconnect(removeToken: (() throws -> Void)? = nil) {
         guard allowConnection else { return }
         connectAttempt = UUID()
         authenticatedBot = nil
@@ -297,12 +317,33 @@ final class DocumentLibrary: ObservableObject {
         next.grants = []
         next.bot = nil
         var errors: [String] = []
+        func removeCredential(_ id: UUID) throws {
+            if let removeToken { try removeToken() }
+            else { try NotionKeychainCredentials(account: id).remove() }
+        }
         do { try saveSettings(next) } catch {
             settingsBlocked = true
             errors.append("Sync paused. Could not persist disconnect. Check storage before reopening.")
+            // A failed disk write must not leave working credentials for the
+            // next launch. A stale process must never delete another grant's key.
+            if let reason = error as? NotebookError, reason == .storage || reason == .busy,
+               let id = settings.keychainID, (try? files.verify(files.manifest, settingsRevision)) != nil {
+                do {
+                    try removeCredential(id)
+                    errors.append("The Keychain entry was removed. Retry disconnect after reopening.")
+                } catch {
+                    errors.append("Credentials may still be active. Revoke the integration in Notion before reopening.")
+                }
+            }
         }
-        do { try removeToken() } catch { errors.append("Could not remove the Keychain entry. Retry disconnect.") }
         if !settingsBlocked {
+            if let id = next.keychainID {
+                do {
+                    try removeCredential(id)
+                    next.keychainID = nil
+                    try saveSettings(next)
+                } catch { errors.append("Could not finish removing the Keychain entry. Retry disconnect.") }
+            }
             for grant in revoked {
                 do { try detach(document(grant.document), choice: .local) }
                 catch { errors.append("A local file needs review. Its permission was revoked.") }
@@ -324,6 +365,7 @@ final class DocumentLibrary: ObservableObject {
 
     func verifyAuthorization(_ doc: Notebook, _ grant: PageGrant) throws {
         guard authorized(doc, grant), !doc.dirty, !doc.unreadable else { throw NotebookError.denied }
+        if case .project(let id) = doc.id, projectAvailable?(id) == false { throw NotebookError.denied }
         try files.verify(files.manifest, settingsRevision)
         try doc.verify()
     }

@@ -46,6 +46,7 @@ extension DocumentLibrary {
             self.jobs.removeValue(forKey: doc.id)
             self.generations.removeValue(forKey: doc.id)
             guard let current = doc.record.mirror, current.conflict == nil, doc.saveError == nil,
+                  doc.syncError == nil || current.retryAt != nil,
                   !doc.needsReview, !doc.dirty, current.retryAt != nil || (current.pending && current.issue == nil)
             else { return }
             self.enqueue(doc, delay: 1.6)
@@ -114,16 +115,23 @@ extension DocumentLibrary {
                 return
             }
 
-            let changedRemotely = state.base.map { !same($0, page.markdown) } ?? !page.markdown.isEmpty
-            let changedLocally = state.base.map { !same($0, record.body) } ?? !record.body.isEmpty
+            let blankRemote = page.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let blankLocal = record.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let changedRemotely = state.base.map { !same($0, page.markdown) } ?? !blankRemote
+            let changedLocally = state.base.map { !same($0, record.body) } ?? !blankLocal
             if changedRemotely && changedLocally {
                 try conflict(page, in: doc)
                 return
             }
             if changedRemotely {
-                if doc.editing { doc.needsReview = true; return }
+                if doc.editing {
+                    state.waitingForEditor = true
+                    record.mirror = state
+                    try doc.save(record)
+                    return
+                }
                 // Blank remote content can be accidental. Preserve the old local body for review.
-                if page.markdown.isEmpty && !record.body.isEmpty { try conflict(page, in: doc); return }
+                if blankRemote && !blankLocal { try conflict(page, in: doc); return }
                 try confirmed(page, in: doc, importing: true)
                 return
             }
@@ -138,7 +146,18 @@ extension DocumentLibrary {
             record.mirror = state
             try doc.save(record)
             try stillValid()
-            let verified = try await remote.update(expected: page, markdown: body)
+            let verified = try await remote.update(expected: page, markdown: body) {
+                // The REST adapter awaits its own preflight. Recheck both files at
+                // dispatch so a revoked grant cannot survive that suspension.
+                try stillValid()
+                guard authenticatedBot == grant.connection else { throw NotionDocumentError.notConnected }
+                if !doc.record.body.utf8.elementsEqual(body.utf8) {
+                    var newer = doc.record
+                    newer.mirror?.sent = nil
+                    try doc.save(newer)
+                    throw CancellationError()
+                }
+            }
             try stillValid()
             guard verified.pageID == page.pageID, verified.isEditable, same(verified.markdown, body) else {
                 throw NotionDocumentError.uncertainWrite
@@ -154,6 +173,7 @@ extension DocumentLibrary {
                 return
             }
             let failure = error as? NotionDocumentError ?? .unavailable
+            if failure == .notConnected { authenticatedBot = nil }
             var record = doc.record
             guard var state = record.mirror else { return }
             state.issue = failure.localizedDescription
@@ -195,6 +215,7 @@ extension DocumentLibrary {
     private func conflict(_ remote: NotionDocumentPage, in doc: Notebook) throws {
         var record = doc.record
         record.mirror?.conflict = remote
+        record.mirror?.waitingForEditor = nil
         record.mirror?.issue = nil
         record.mirror?.retryAt = nil
         try doc.save(record)
