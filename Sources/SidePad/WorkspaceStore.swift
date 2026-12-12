@@ -60,7 +60,12 @@ struct TaskItem: Identifiable, Codable, Equatable {
     // Linked project progress lives in Thread Markdown and is joined by this task's UUID.
     var progressEvents: [ProgressEvent]?
 
-    var isToday: Bool { todayDate.map(Calendar.current.isDateInToday) ?? false }
+    // Optional additions to the v4 snapshot keep older snapshots readable.
+    var planDay: PlanDay?
+    var moves: [PlanHistory]?
+    var kind: CaptureKind?
+    var filed: Bool?
+    var isToday: Bool { scheduled == PlanDay() }
 }
 
 struct WebItem: Identifiable, Codable, Equatable {
@@ -173,6 +178,13 @@ final class WorkspaceStore: ObservableObject {
     @Published var hoveredTaskID: UUID? = nil
     @Published private(set) var currentDay = Calendar.current.startOfDay(for: Date())
     private var midnightTimer: Timer?
+    private var lifecycle = Set<AnyCancellable>()
+    @Published private(set) var today = PlanDay()
+    @Published var selectedDay: PlanDay?
+    var displayedDay: PlanDay { selectedDay ?? today }
+    var editingDay: PlanDay?
+    var draftingDay: PlanDay?
+
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -207,7 +219,12 @@ final class WorkspaceStore: ObservableObject {
         defaultPage = snapshot.defaultPage
         hoverDelay = min(1.5, max(0, snapshot.hoverDelay))
         hideUntilExternalClick = snapshot.hideUntilExternalClick
-        tasks = snapshot.tasks
+        // Freeze the local interpretation of legacy instants on first load.
+        tasks = snapshot.tasks.map { original in
+            var item = original
+            if item.planDay == nil { item.planDay = original.scheduled }
+            return item
+        }
         websites = snapshot.websites.filter { $0.id != WebItem.chatGPTID }
         railWidthPreference = snapshot.railWidthPreference
         showCompletedToday = snapshot.showCompletedToday
@@ -220,12 +237,38 @@ final class WorkspaceStore: ObservableObject {
         } else {
             selection = snapshot.defaultPage == .today ? .today : restored
         }
+        if tasks != snapshot.tasks, let persistedData, defaults.data(forKey: Self.scheduleBackup) == nil {
+            defaults.set(persistedData, forKey: Self.scheduleBackup)
+        }
+        for event in [NSNotification.Name.NSSystemTimeZoneDidChange, .NSCalendarDayChanged,
+                      .NSSystemClockDidChange, NSApplication.didBecomeActiveNotification] {
+            monitor(event, on: .default)
+        }
+        monitor(NSWorkspace.didWakeNotification, on: NSWorkspace.shared.notificationCenter)
+        scheduleDayChange()
+    }
+
+    static let scheduleBackup = "SidePad.workspace.v4.before-plan-days-v1"
+
+    private func monitor(_ event: Notification.Name, on center: NotificationCenter) {
+        center.publisher(for: event).receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.refreshClock()
+        }.store(in: &lifecycle)
+    }
+
+    func refreshClock(now: Date = Date(), zone: TimeZone = .current) {
+        let newDay = PlanDay(now, zone: zone)
+        if newDay != today {
+            if selectedDay == nil && (editingDay == today || draftingDay == today) { selectedDay = today }
+            today = newDay
+        }
+        currentDay = Calendar.current.startOfDay(for: now)
         scheduleDayChange()
     }
 
     deinit { midnightTimer?.invalidate() }
 
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private var persistedData: Data?
 
     /// A second app instance or external preferences edit must not be overwritten by stale tasks.
@@ -237,12 +280,12 @@ final class WorkspaceStore: ObservableObject {
     }
 
     private func scheduleDayChange() {
+        midnightTimer?.invalidate()
         guard let midnight = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 0, minute: 0),
                                                        matchingPolicy: .nextTime) else { return }
         let timer = Timer(timeInterval: max(1, midnight.timeIntervalSinceNow), repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.currentDay = Calendar.current.startOfDay(for: Date())
-                self?.scheduleDayChange()
+                self?.refreshClock()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -281,9 +324,12 @@ final class WorkspaceStore: ObservableObject {
         snapshot.railWidthPreference = railWidthPreference
         snapshot.showCompletedToday = showCompletedToday
         snapshot.chatGPTAutoSleep = chatGPTAutoSleep
-        if let data = try? JSONEncoder().encode(snapshot) {
+        do {
+            let data = try JSONEncoder().encode(snapshot)
             defaults.set(data, forKey: Self.key)
             persistedData = data
+        } catch {
+            persistenceError = "Could not encode the workspace. Previous tasks are still available on disk."
         }
     }
 
@@ -350,23 +396,35 @@ final class WorkspaceStore: ObservableObject {
         websites[index].autoSleepWhenInactive = enabled
     }
 
-    var todayTasks: [TaskItem] { tasks.filter { !$0.isCompleted && $0.isToday }.sorted { $0.sortOrder < $1.sortOrder } }
+    var todayTasks: [TaskItem] { tasks.filter { !$0.isCompleted && $0.scheduled == today }.sorted { $0.sortOrder < $1.sortOrder } }
     var todayPageTasks: [TaskItem] {
-        tasks.filter { $0.isToday && (showCompletedToday || !$0.isCompleted) }.sorted {
+        tasks.filter { $0.scheduled == displayedDay && (showCompletedToday || !$0.isCompleted) }.sorted {
             if $0.isCompleted != $1.isCompleted { return !$0.isCompleted }
             return $0.sortOrder < $1.sortOrder
         }
     }
-    var inboxTasks: [TaskItem] { tasks.filter { !$0.isCompleted && !$0.isToday }.sorted { $0.sortOrder < $1.sortOrder } }
+    var inboxTasks: [TaskItem] { tasks.filter { !$0.isCompleted && $0.scheduled == nil && $0.filed != true }.sorted { $0.sortOrder < $1.sortOrder } }
+    var otherPlans: [TaskItem] {
+        tasks.filter { !$0.isCompleted && $0.scheduled != nil && $0.scheduled != today }
+            .sorted { ($0.scheduled!, $0.sortOrder) < ($1.scheduled!, $1.sortOrder) }
+    }
+    var retainedNotes: [TaskItem] { tasks.filter { $0.filed == true && $0.threadID == nil && $0.scheduled == nil } }
     var completedTasks: [TaskItem] { tasks.filter(\.isCompleted).sorted { $0.sortOrder < $1.sortOrder } }
 
     @discardableResult
     func addTask(_ title: String, toToday: Bool) -> Bool {
+        capture(title, kind: .task, day: toToday ? today : nil)
+    }
+
+    @discardableResult
+    func capture(_ title: String, kind: CaptureKind, day: PlanDay? = nil) -> Bool {
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isReadOnly, !value.isEmpty else { return false }
         do { try verifyPersistence() }
         catch { persistenceError = error.localizedDescription; return false }
-        tasks.append(TaskItem(title: value, todayDate: toToday ? Date() : nil, sortOrder: nextOrder()))
+        var item = TaskItem(title: value, sortOrder: nextOrder(), kind: kind == .task ? nil : kind)
+        item.schedule(day)
+        tasks.append(item)
         return !isReadOnly
     }
 
@@ -380,6 +438,7 @@ final class WorkspaceStore: ObservableObject {
     func toggleCompleted(_ id: UUID) {
         guard !isReadOnly, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         var updated = tasks
+        guard updated[index].isAction else { return }
         updated[index].isCompleted.toggle()
         let item = updated[index]
         let event = ProgressEvent(summary: item.isCompleted ? "Task completed" : "Task reopened", source: .taskChange,
@@ -393,8 +452,28 @@ final class WorkspaceStore: ObservableObject {
         guard !isReadOnly else { return }
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         if !tasks[index].isCompleted { placeTask(id, inToday: enabled); return }
-        tasks[index].todayDate = enabled ? Date() : nil
-        tasks[index].sortOrder = nextOrder()
+        schedule(id, on: enabled ? today : nil)
+    }
+
+    func schedule(_ id: UUID, on day: PlanDay?) {
+        guard !isReadOnly, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        var updated = tasks
+        updated[index].schedule(day)
+        updated[index].filed = nil
+        updated[index].sortOrder = nextOrder()
+        do { try replaceTasks(updated) } catch { taskError = error.localizedDescription }
+    }
+
+    func classify(_ id: UUID, as kind: CaptureKind, retain: Bool = false) throws {
+        guard let index = tasks.firstIndex(where: { $0.id == id }), !tasks[index].isCompleted,
+              !retain || (kind != .task && tasks[index].threadID == nil) else {
+            throw TaskLinkError.invalid("This item cannot be filed as a standalone note.")
+        }
+        var updated = tasks
+        updated[index].kind = kind == .task ? nil : kind
+        updated[index].filed = retain ? true : nil
+        if retain { updated[index].schedule(nil) }
+        try replaceTasks(updated)
     }
 
     func deleteTask(_ id: UUID) { removeTasks(where: { $0.id == id }) }
@@ -431,7 +510,8 @@ final class WorkspaceStore: ObservableObject {
         var checked = Set<UUID>()
         var eventIDs = Set<UUID>()
         for record in records {
-            guard !record.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            guard record.todayDate?.timeIntervalSinceReferenceDate.isFinite != false,
+                  !record.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   record.priority.map({ (0...3).contains($0) }) ?? true,
                   record.dueDate.map({ $0.timeIntervalSince1970.isFinite }) ?? true else {
                 throw TaskLinkError.invalid("Invalid task title, priority, or date.")
@@ -462,10 +542,11 @@ final class WorkspaceStore: ObservableObject {
         try replaceTasks(tasksLinking(id, to: threadID, parentTaskID: parentTaskID))
     }
 
-    private func tasksLinking(_ id: UUID, to threadID: UUID?, parentTaskID: UUID?) throws -> [TaskItem] {
+    func tasksLinking(_ id: UUID, to threadID: UUID?, parentTaskID: UUID?) throws -> [TaskItem] {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { throw TaskLinkError.invalid("Task no longer exists.") }
         var updated = tasks
         updated[index].threadID = threadID
+        if threadID == nil { updated[index].filed = nil }
         updated[index].parentTaskID = parentTaskID
         let children = Dictionary(grouping: tasks, by: \.parentTaskID)
         var descendants: Set<UUID> = [id]
@@ -513,7 +594,8 @@ final class WorkspaceStore: ObservableObject {
         let start = nextOrder()
         var updated = tasks
         guard let index = updated.firstIndex(where: { $0.id == id }) else { return }
-        updated[index].todayDate = inToday ? Date() : nil
+        updated[index].schedule(inToday ? today : nil)
+        updated[index].filed = nil
         // Use fresh global orders so every section remains stable after a move or restart.
         let orders = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element, start + $0.offset) })
         for index in updated.indices {
@@ -527,10 +609,11 @@ final class WorkspaceStore: ObservableObject {
 
     func moveTask(_ id: UUID, by offset: Int) {
         guard !isReadOnly, let item = tasks.first(where: { $0.id == id }) else { return }
-        let section = item.isCompleted ? completedTasks : (item.isToday ? todayTasks : inboxTasks)
+        let section = item.isCompleted ? completedTasks : (item.scheduled == nil ? inboxTasks :
+            tasks.filter { !$0.isCompleted && $0.scheduled == item.scheduled }.sorted { $0.sortOrder < $1.sortOrder })
         guard let source = section.firstIndex(where: { $0.id == id }),
               section.indices.contains(source + offset) else { return }
-        if !item.isCompleted {
+        if !item.isCompleted && (item.scheduled == nil || item.isToday) {
             placeTask(id, inToday: item.isToday, relativeTo: section[source + offset].id)
         } else {
             let otherID = section[source + offset].id

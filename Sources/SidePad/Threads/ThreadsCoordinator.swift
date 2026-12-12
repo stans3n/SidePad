@@ -198,6 +198,33 @@ final class ThreadsCoordinator: ObservableObject {
         return prepared.createdThreadIDs[0]
     }
 
+    /// Filing a capture and creating its destination share the existing undo
+    /// and crash-recovery journal. Never copy the text into a second task.
+    @discardableResult
+    func fileCapture(_ itemID: UUID, into existing: UUID? = nil, newTitle: String? = nil) throws -> UUID {
+        var batch: PreparedIntent
+        let target: UUID
+        if let title = newTitle {
+            let op = IntentOperation(operation: .createThread, ref: "temp:inbox", title: title)
+            batch = try IntentValidator.prepare(IntentPlan(operations: [op]), threads: threads.threads,
+                                                 tasks: workspace.tasks, selectedThreadID: nil)
+            guard let id = batch.createdThreadIDs.first else { throw IntentError.stale }
+            target = id
+        } else {
+            guard let id = existing, threads.threads.contains(where: { $0.id == id && $0.status != .archived })
+            else { throw IntentError.stale }
+            target = id
+            batch = PreparedIntent(beforeThreads: threads.threads, afterThreads: threads.threads,
+                beforeTasks: workspace.tasks, afterTasks: workspace.tasks, requiresConfirmation: true,
+                summary: "File in project", createdThreadIDs: [])
+        }
+        batch.afterTasks = try workspace.tasksLinking(itemID, to: target, parentTaskID: nil)
+        guard let index = batch.afterTasks.firstIndex(where: { $0.id == itemID }) else { throw IntentError.stale }
+        batch.afterTasks[index].filed = true
+        try execute(batch, confirmed: true)
+        return target
+    }
+
     @discardableResult
     func addTask(title: String, threadID: UUID?, parentTaskID: UUID? = nil, dueDate: Date? = nil, priority: Int? = nil) throws -> UUID {
         let due = dueDate.map { IntentDueDate(date: IntentValidator.localDate($0, timeZone: .current), timeZone: TimeZone.current.identifier) }
