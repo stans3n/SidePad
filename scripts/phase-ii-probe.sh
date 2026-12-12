@@ -8,49 +8,59 @@ mkdir "$root/shots"
 echo "$root"
 unset SIDEPAD_LIVE_CODEX SIDEPAD_LIVE_DEEPSEEK_V2 SIDEPAD_LIVE_DEEPSEEK
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-for label in before after; do
+case "${1:-both}" in
+    before|after) variants="$1" ;;
+    both) variants="before after" ;;
+    *) echo "usage: sh scripts/phase-ii-probe.sh [before|after|both]" >&2; exit 2 ;;
+esac
+for label in $variants; do
     cd "$repo"
     dir="$root/$label"
     mkdir "$dir"
     if [ "$label" = before ]; then
-        git archive 308186e78ecb7a6909155ae9ca6078dd2c7a5c9e Package.swift Sources Tests scripts Info.plist | tar -xf - -C "$dir"
+        git archive c56097a9bf780d20bfeb7a9bfb747ab50d9020e8 Package.swift Sources Tests scripts Info.plist | tar -xf - -C "$dir"
     else
         cp -R Package.swift Sources Tests scripts Info.plist "$dir"
     fi
     cp scripts/probes/WorkspaceProbe.swift "$dir/Sources/SidePad/"
     cd "$dir"
-    python3 - "$label" <<'PY'
+    python3 - "$label" <<'PYTHON'
 import pathlib,sys
 def patch(name,before,after):
     p=pathlib.Path(name)
     s=p.read_text()
-    assert before in s
+    assert before in s, (name,before)
     p.write_text(s.replace(before,after,1))
-patch('Sources/SidePad/SidePadApp.swift','NSLog("Side Pad started")','Task { await WorkspaceProbe.run(controller) }')
+old = sys.argv[1] == 'before'
+name = 'Side Pad' if old else 'SidePad'
+patch('Sources/SidePad/SidePadApp.swift','NSLog("'+name+' started")','Task { await WorkspaceProbe.run(controller) }')
 patch('Sources/SidePad/AI/AISettingsStore.swift','func refreshCredentialStatus() {','func refreshCredentialStatus() { if Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") != nil { return }')
-html = '#"<body style="font:17px system-ui;padding:40px;color:#43628b">Offline website fixture</body>"#'
-if sys.argv[1]=='before':
-    patch('Sources/SidePad/WebContent.swift','configuration.websiteDataStore = .default()', 'configuration.websiteDataStore = .nonPersistent()')
-    patch('Sources/SidePad/WebContent.swift','webView?.load(URLRequest(url: url))','webView?.loadHTMLString('+html+', baseURL: nil)')
-else:
-    patch('scripts/build-threads-app.sh','swift build --disable-sandbox','swift build --disable-sandbox -Xswiftc -DADAPTIVE')
-    # Exercise local accessibility fallbacks without writing system preferences.
-    for file, name, preference in [('WorkspaceView', 'reduceTransparency', 'ReduceTransparency'),
-                                  ('DesignSystem', 'opaque', 'ReduceTransparency'),
-                                  ('SettingsCategoryPicker', 'opaque', 'ReduceTransparency'),
-                                  ('SettingsCategoryPicker', 'reduceMotion', 'ReduceMotion')]:
-        source = r'@Environment(\.accessibility'+preference+') private var '
-        system = 'system'+preference
-        patch('Sources/SidePad/'+file+'.swift', source+name,
-              source+system+'\n    private var '+name+': Bool { '+system+' || ProbeOptions.shared.reduced }')
-    patch('Sources/SidePad/Threads/ThreadsDemo.swift','attachments: AttachmentStore(defaults: defaults, defaultDirectory: directory.appendingPathComponent("Attachments")))\n        return controller',
-          '''attachments: AttachmentStore(defaults: defaults, defaultDirectory: directory.appendingPathComponent("Attachments")),
+# Match appearance and accessibility fixtures without changing macOS defaults.
+for file, name, preference in [('WorkspaceView', 'reduceTransparency', 'ReduceTransparency'),
+                               ('DesignSystem', 'opaque', 'ReduceTransparency'),
+                               ('DesignSystem', 'reduced', 'ReduceMotion')]:
+    source = r'@Environment(\.accessibility'+preference+') private var '
+    system = 'system'+preference
+    patch('Sources/SidePad/'+file+'.swift', source+name,
+          source+system+'\n    private var '+name+': Bool { '+system+' || ProbeOptions.shared.reduced }')
+patch('Sources/SidePad/Threads/ThreadsDemo.swift','attachments: AttachmentStore(defaults: defaults, defaultDirectory: directory.appendingPathComponent("Attachments")))\n        return controller',
+      """attachments: AttachmentStore(defaults: defaults, defaultDirectory: directory.appendingPathComponent("Attachments")),
             webSession: WebContent(loadPage: false, icons: FaviconStore(directory: directory.appendingPathComponent("Icons")),
-                                   fixtureHTML: '''+html+'''))
-        return controller''')
-PY
-    sh scripts/build-threads-app.sh --demo-v2
-    app="$dir/.build/SidePad Threads V2 Demo.app"
+                                   fixtureHTML: WorkspaceProbe.html))
+        return controller""")
+PYTHON
+    . scripts/toolchain.sh
+    flags=""
+    if [ "$label" = after ]; then flags="-Xswiftc -DNEXT"; fi
+    configuration="${SIDEPAD_PROBE_CONFIGURATION:-debug}"
+    swift build --disable-sandbox -c "$configuration" $flags
+    bin=$(swift build --disable-sandbox -c "$configuration" --show-bin-path)
+    app="$dir/.build/SidePad QA.app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    cp "$bin/SidePad" "$app/Contents/MacOS/"
+    ditto "$bin/SidePad_SidePad.bundle" "$app/Contents/Resources/SidePad_SidePad.bundle"
+    cp Info.plist "$app/Contents/"
+    /usr/libexec/PlistBuddy -c "Add :SidePadDemo bool true" -c "Add :SidePadDemoV2 bool true" "$app/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.SidePad.LayoutProbe.$label.$(uuidgen)" "$app/Contents/Info.plist"
     codesign --force --sign - "$app"
     codesign --verify --strict "$app"

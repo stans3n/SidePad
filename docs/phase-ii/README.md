@@ -1,6 +1,6 @@
 # SidePad Phase II 交付说明
 
-以下内容记录 Phase II 交付时的状态。当前版本要求 macOS 26.0 及以上，参见[自适应布局与中英文验收](../adaptive-layout/README.md)。
+以下内容记录 Phase II 交付时的状态。当前版本要求 macOS 26.0 及以上，参见 [0.8 交互与升级验收](../interaction-0.8/README.md) 和 [0.7 布局对比](../adaptive-layout/README.md)。
 
 **上阶段已集成到 main**，提交 `315ad672001cd529a19502a620abb4d6bcf70c83`，推送后已核对远端。**Phase II 仅保存在本地 `feature/local-first-notion-workspace`**，未推送或合并。其他分支没有参与集成。
 
@@ -8,7 +8,7 @@
 
 ## 先试本地功能
 
-在包含此分支的仓库根目录运行 `sh scripts/build-threads-app.sh --demo-v2`，再打开 `.build/SidePad Threads V2 Demo.app`。演示库使用独立数据，禁用 Notion 连接。演示项目已经预置，截图里的双语日记由对比脚本输入。常规版使用 `sh scripts/build-threads-app.sh`，启动 `.build/SidePad Threads.app`。在真实库首次升级前建议保存一份匹配的原始应用偏好和 Application Support 备份。
+在包含此分支的仓库根目录运行 `sh scripts/build-threads-app.sh --demo-v2`，再打开 `.build/SidePad Threads V2 Demo.app`。演示库使用独立数据，禁用 Notion 连接。演示项目已经预置，截图里的双语日记由对比脚本输入。常规版使用 `sh scripts/build-threads-app.sh`，启动 `.build/SidePad.app`。在真实库首次升级前建议保存一份匹配的原始应用偏好和 Application Support 备份。
 
 1. 点 **Today**，在上方添加任务，在 **Notes** 写中英文计划。正文复选框用鼠标或 ⇧⌘X 切换。用日期箭头、日历或 ⌥⌘← / → 浏览其他日期。
 2. 用 ⌥⌘E 展开或贴边。点击菜单栏图标隐藏和恢复。日期、正文、选区和草稿由同一会话维护。通过任务菜单改期，在 **Tasks** 检查其他日期和 Inbox。

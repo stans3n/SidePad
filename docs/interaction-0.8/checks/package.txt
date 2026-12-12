@@ -1,0 +1,48 @@
+SidePad · 2026-12-13 · Sydney
+macOS 26.7.3 (25G342) · Xcode 26.3 (17C529) · arm64 · Release
+Application source 9cd4b70b3192f5b365baf9eda9bac92b1ad94b83
+sh scripts/build-threads-app.sh
+
+CFBundleName = SidePad
+CFBundleDisplayName = SidePad
+CFBundleExecutable = SidePad
+CFBundleIdentifier = local.SidePad
+CFBundleShortVersionString = 0.8.0
+CFBundleVersion = 10
+LSMinimumSystemVersion = 26.0
+LSUIElement = True
+Main bundles in checkout = .build/SidePad.app
+Running local.SidePad instances after launch = 1, .build/SidePad.app, finished launching, 0.8.0
+
+$ codesign --verify --deep --strict --verbose=2 .build/SidePad.app
+.build/SidePad.app: valid on disk
+.build/SidePad.app: satisfies its Designated Requirement
+
+$ codesign -dv --verbose=2 .build/SidePad.app
+Executable=.build/SidePad.app/Contents/MacOS/SidePad
+Identifier=local.SidePad
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20400 size=21734 flags=0x2(adhoc) hashes=673+3 location=embedded
+Signature=adhoc
+Info.plist entries=9
+TeamIdentifier=not set
+Sealed Resources version=2 rules=13 files=7
+Internal requirements count=0 size=12
+
+$ file .build/SidePad.app/Contents/MacOS/SidePad
+.build/SidePad.app/Contents/MacOS/SidePad: Mach-O 64-bit executable arm64
+
+$ .build/SidePad.app/Contents/MacOS/SidePad --verify-resources
+Resources verified at .build/SidePad.app/Contents/Resources/SidePad_SidePad.bundle/zh-Hans.json
+
+$ unzip -tq .build/SidePad-0.8.0-10-arm64.zip
+No errors detected in compressed data of .build/SidePad-0.8.0-10-arm64.zip.
+
+$ unzip -tq .build/SidePad-Archives/20261213-040907-498031/0-SidePad Threads.zip
+No errors detected in compressed data of .build/SidePad-Archives/20261213-040907-498031/0-SidePad Threads.zip.
+
+SHA-256
+7bac790911c1c8dc4de94dc07da50378f96e0ead4789dd83aa2fb10c65d6b395  .build/SidePad.app/Contents/MacOS/SidePad (matches executable in ZIP)
+70f65fe80f162a66acff2c4763820aa98cf0eab33560f2e20564a61ecb6fdf5e  .build/SidePad-0.8.0-10-arm64.zip
+2542cac04937b6e4956d5156e6116bf87501761d59c1e5a93080969bd2cfa851  .build/SidePad-Archives/20261213-040907-498031/0-SidePad Threads.zip (executable inside archive, matches the previous install)
+Local ad hoc signing. No Developer ID or notarization.

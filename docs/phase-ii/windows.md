@@ -6,25 +6,26 @@ On a new installation SidePad opens a regular, resizable window. A prior SidePad
 
 | Action | How |
 | --- | --- |
-| Show or hide sidebar labels | Click the sidebar button near the traffic lights or use **⌃⌘S**. A narrow window collapses the sidebar temporarily and keeps your preference. |
+| Show or hide the sidebar | Click the sidebar button near the traffic lights or use **⌃⌘S**. When hidden, pause just inside the left edge to see it temporarily. Choose a destination, press Escape or move away to close it. The button keeps it visible. |
 | Attach the workspace | Choose **Dock to Left** or **Dock to Right** near the bottom of the sidebar. The status menu offers both edges. |
 | Open Settings | Press **⌘,** or choose the gear. In a window use **Back** or **⌘[**. In a panel close the separate Settings window. The same category follows mode changes. |
-| Choose a language | In Settings use the language menu at the upper right. A globe replaces the visible name at narrow widths. |
-| Expand the panel | Click the diagonal arrows below the hide chevron. The status menu also offers Expand into Window. |
+| Choose a language | In Settings use the language menu at the upper right. The translation mark and current value stay visible even in a narrow window. |
+| Expand the panel | Click the diagonal arrows above Add and Settings. The status menu also offers Expand into Window. |
 | Switch by keyboard | Use **Window → Switch Window / Edge Mode** or **⌥⌘E** when SidePad is receiving keyboard input. |
 | Hide or show | Click the status item. The panel’s chevron hides it. **⌘W** closes the active window or hides the panel. **⌘0** shows the workspace. Closing the normal window keeps the session alive. |
 | Reveal a hidden docked panel | Move to the selected side within the outer four screen points and the visible height. A manually hidden pinned panel comes back pinned. |
 | Keep the panel open | Use the pin in the panel rail. **Keep panel above other windows** controls stacking independently. |
-| Detach the compact panel | Drag the header inward, or choose Float Panel from the status menu. The floating panel stays compact. Restore a hidden floating panel with the status item. Attach again by dragging toward either side or using Dock to Left / Right. |
+| Detach the compact panel | Drag the grip below the pin inward, or choose Float Panel from the status menu. The floating panel stays compact. Restore a hidden floating panel with the status item. Attach again by dragging toward either side or using Dock to Left / Right. |
+| Website controls | Click the active site again, right-click it, or choose **View → Website controls** with **⌃⌘W**. Right-click a sleeping site for settings. The page begins at the top of the content area. A hidden sidebar leaves only the system control strip, which can be dragged or double-clicked. |
 | Control automatic hiding | Choose After pointer leaves with a delay, or On outside click. Editing, dragging, menus, tracked website controls, attached sheets and modal dialogs suspend automatic hiding. |
 
 The native editor, input method, menus and active dialogs handle Escape first. If an unhandled cancellation reaches the panel, it first releases a text responder or otherwise dismisses the panel. Standard Undo, Redo, Cut, Copy, Paste and Select All go through the AppKit responder chain. The baseline exposed the status item and edge activation. Neither version registers a system-wide keyboard shortcut.
 
 ## Adaptive workspace on macOS 26.0 and later
 
-The desktop uses a 192 pt labelled sidebar or an 82 pt rail that leaves space for the window controls. Below 702 pt it temporarily steps down to the rail. Both choices are independent of the Edge rail width. Today puts daily tasks beside the notebook with 680 pt of usable content, then stacks them as the window narrows. Threads uses the same threshold for its project browser next to a selected project. The Tasks list and separators share a 700 pt maximum. The WebKit view can use the whole content width.
+The desktop uses a 192 pt labelled sidebar or a fully hidden sidebar at every supported width. Both choices are independent of the Edge rail width. The existing desktop preference maps a previously collapsed sidebar to hidden. The temporary overlay leaves the current content width unchanged. Today puts daily tasks beside the notebook with 680 pt of usable content, then stacks them as the window narrows. Threads uses the same threshold for its project browser next to a selected project. The Tasks list and separators share a 700 pt maximum. The WebKit view can use the whole content width.
 
-[SettingsCategoryPicker](../../Sources/SidePad/SettingsCategoryPicker.swift) pairs a native single-selection control with one sliding Liquid Glass capsule. Click or drag to select a category. Releasing outside cancels. Left and Right change the focused selection. Reduce Motion removes movement between selections and Reduce Transparency gives the selection an opaque surface.
+[SettingsCategoryPicker](../../Sources/SidePad/SettingsCategoryPicker.swift) uses a native single-selection control with static rounded choices. Hover changes only the background. Press and release on the same category to select it. Use Left, Right and Space with the focus ring. The same control style is used for Dock edge and Rail width. The language and other choice menus show the current value and a single chevron.
 
 [SettingsPresenter](../../Sources/SidePad/SettingsPresenter.swift) owns one transient settings host. Opening it in a window preserves the underlying workspace selection. The covered page releases focus and stops taking input. Back restores the prior responder, including its selection when available. The same host transfers to a reusable standalone window on Edge. Closing the presentation releases its draft credentials.
 
@@ -48,7 +49,9 @@ The panel retains the previous phase’s display-link animation, reversal logic 
 
 ## Verification
 
-See the [macOS 26 comparison](../adaptive-layout/README.md) for current builds, fixtures and captures.
+[DesktopSidebar](../../Sources/SidePad/DesktopSidebar.swift) handles only the regular window. It waits 160 ms in the 6 pt band starting 4 pt inside the left edge. It waits 280 ms outside the overlay. Menus, marked text, dragging and resizing suspend these one-shot timers. The desktop preference changes only on a manual toggle.
+
+See the [0.8 interaction report](../interaction-0.8/README.md) for current builds, fixtures and captures, and the [0.7 comparison](../adaptive-layout/README.md) for historical results.
 
 ### Earlier Phase II results
 

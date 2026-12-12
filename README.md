@@ -2,9 +2,9 @@
 
 SidePad is a local-first macOS workspace for daily writing, tasks and long-running projects. Use a regular window for longer sessions or attach the same workspace to a screen edge. Local planning, editing and project handoffs work without an account.
 
-<img src="docs/adaptive-layout/screenshots/after-today.png" width="720" alt="SidePad daily plan with shared task rows and bilingual Markdown notes in the regular macOS window">
+<img src="docs/interaction-0.8/screenshots/after-today.png" width="720" alt="SidePad daily plan with shared task rows and bilingual Markdown notes in the regular macOS window">
 
-[Adaptive layout and native comparisons](docs/adaptive-layout/README.md) · [Phase II guide and verification](docs/phase-ii/README.md) · [Previous interface audit](docs/ui-audit/README.md)
+[0.8 interaction checks and screenshots](docs/interaction-0.8/README.md) · [0.7 adaptive layout](docs/adaptive-layout/README.md) · [Phase II guide and verification](docs/phase-ii/README.md) · [Previous interface audit](docs/ui-audit/README.md)
 
 ## Key Features
 
@@ -26,12 +26,16 @@ Both SidePad and V2 Demo require macOS 26.0 or later. Build with Xcode 26 or lat
 
 ```sh
 sh scripts/build-threads-app.sh
-open '.build/SidePad Threads.app'
+open .build/SidePad.app
 ```
 
-A fresh installation opens a regular window. An existing workspace retains its edge mode. Click the menu bar icon to show or hide the workspace. Use the window sidebar or Edge rail to switch between Today, Tasks, Threads and saved websites. **⌃⌘S** toggles the sidebar when space permits. **Dock to Left** or **Dock to Right** attaches the workspace to the selected edge. In Threads, open or create a project, set a next step, and choose **Checkpoint** when you pause. Manual tasks and checkpoints work without an account or API key.
+The main build uses Release and an ad hoc signature for this Mac. Save temporary input and quit SidePad before replacing it. The script verifies the staged app, checks for a running instance and archives older main bundles under `.build/SidePad-Archives/`. Use `sh scripts/build-threads-app.sh --verify-only` to check a build without replacing an app. The product ID remains `local.SidePad`.
 
-Use **⌘,** for Settings. In Window mode, use **Back** or **⌘[** to resume your previous page. Edge and floating panels share a separate settings window. Click a category or drag the glass slider and release over the category you want. The arrow keys move the selection when the control has focus. The language menu at the upper right offers System Default, English and 简体中文. This device preference leaves notes, website content, saved names and AI prompts unchanged.
+A fresh installation opens a regular window. An existing workspace retains its edge mode. Click the menu bar icon to show or hide the workspace. Use the window sidebar or Edge rail to switch between Today, Tasks, Threads and saved websites. Use the button next to the traffic lights or **⌃⌘S** to hide or show the whole sidebar at any width. When hidden, pause just inside the left edge for a temporary sidebar. Choose a destination, move away or press Escape to dismiss it. Click the button again to keep it visible. **Dock to Left** or **Dock to Right** attaches the workspace to the selected edge. In Threads, open or create a project, set a next step, and choose **Checkpoint** when you pause. Manual tasks and checkpoints work without an account or API key.
+
+Use **⌘,** for Settings. In Window mode, use **Back** or **⌘[** to resume your previous page. Edge and floating panels share a separate settings window. Click a category to select it. With the control focused, use Left, Right or Space. The language menu at the upper right offers System Default, English and 简体中文. This device preference leaves notes, website content, saved names and AI prompts unchanged.
+
+Click a selected website again or press **⌃⌘W** for website controls. Right-clicking a sleeping site opens its settings without waking it. Use the sidebar’s top area to drag a window, or the short grip below the panel controls to detach a panel. **Expand into Window**, **Add** and **Settings** stay at the bottom.
 
 In Tasks, choose the Inbox type with the plus menu. Use **Shift-Return** for a new line and **Return** to save. Completed items expand from their count. Scheduling a task leaves its deadline unchanged.
 
@@ -48,7 +52,7 @@ Run `sh scripts/test.sh` for the Swift Testing suite. The default suite uses fix
 
 ## Verification status
 
-The [macOS 26 layout report](docs/adaptive-layout/README.md) compares the new workspace with Phase II and documents the package and language checks. The [earlier acceptance report](docs/phase-ii/verification.md) includes native window screenshots, startup and memory samples, offline restart checks and a manual checklist. Notion behavior has been tested with mocks and HTTP fixtures. Live account access, desktop handoff, Windows edits, physical input methods and multi-display scenarios require separate verification.
+The [0.8 report](docs/interaction-0.8/README.md) details the current test scope and outstanding hardware checks. The [macOS 26 layout report](docs/adaptive-layout/README.md) compares the new workspace with Phase II and documents the package and language checks. The [earlier acceptance report](docs/phase-ii/verification.md) includes native window screenshots, startup and memory samples, offline restart checks and a manual checklist. Notion behavior has been tested with mocks and HTTP fixtures. Live account access, desktop handoff, Windows edits, physical input methods and multi-display scenarios require separate verification.
 
 ## License
 
