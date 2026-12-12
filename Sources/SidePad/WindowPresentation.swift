@@ -18,6 +18,7 @@ private struct WorkspaceModeKey: EnvironmentKey {
 
 extension EnvironmentValues {
     // A nonactivating panel can own the field editor while NSApp.keyWindow is nil.
+    @Entry var workspaceComposing: @MainActor () -> Bool = { NSApp.keyWindow?.hasMarkedInput == true }
     @Entry var workspaceFieldEditor: @MainActor () -> NSTextView? = { NSApp.keyWindow?.firstResponder as? NSTextView }
     var workspaceMode: WorkspaceMode {
         get { self[WorkspaceModeKey.self] }

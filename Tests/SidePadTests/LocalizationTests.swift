@@ -38,6 +38,7 @@ struct LocalizationTests {
         #expect(lang.message("Notion rejected the request (HTTP 403).") == "Notion 拒绝了请求 (HTTP 403)。")
         #expect(lang.message("Task change was not saved: Task storage is read-only.") == "任务更改未保存。任务存储为只读。")
         #expect(lang.text("{0} remaining", values: ["5"]) == "还剩 5 项")
+        #expect(lang.text("{0} remaining", values: ["{0} %@"]) == "还剩 {0} %@ 项")
         #expect(lang.text("Unknown fallback") == "Unknown fallback")
         for key in ["Today", "Tasks", "Projects", "Threads", "General", "AI Capture", "Attachments", "Language",
                     "About SidePad", "Quit SidePad", "Show Sidebar", "Hide Sidebar", "Hide when",

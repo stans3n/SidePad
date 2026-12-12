@@ -76,11 +76,36 @@ struct CreationTests {
         }
     }
 
+    @Test func cachedSectionsFollowEditsMovesAndMidnight() throws {
+        try isolated { defaults in
+            let store = WorkspaceStore(defaults: defaults)
+            let today = store.today, next = today.adding(1)
+            #expect(store.overview.scope.total == 0 && store.dayPlan.scope.total == 0)
+            #expect(store.capture("Read", kind: .task, day: today))
+            let id = try #require(store.tasks.first?.id)
+            #expect(store.todayTasks.first?.id == id && store.dayPlan.scope.remaining == 1)
+            store.schedule(id, on: next)
+            #expect(store.todayTasks.isEmpty && store.otherPlans.first?.id == id)
+            #expect(store.dayPlan.moves.count == 1 && store.dayPlan.scope.status == nil)
+            store.selectedDay = next
+            #expect(store.dayPlan.moves.isEmpty && store.dayPlan.scope.remaining == 1)
+            store.selectedDay = nil
+            store.refreshClock(now: next.localNoon)
+            #expect(store.dayPlan.scope.remaining == 1 && store.todayTasks.first?.id == id)
+            store.toggleCompleted(id)
+            #expect(store.overview.scope.completed == 1 && store.completedTasks.first?.id == id)
+            #expect(store.inboxTasks.isEmpty && store.todayTasks.isEmpty && store.otherPlans.isEmpty)
+            store.clearCompleted()
+            #expect(store.dayPlan.scope.total == 0 && store.overview.scope.total == 0)
+        }
+    }
+
     @Test func websiteEditAndAddUseTheSameNormalizedPreview() throws {
         try isolated { defaults in
             let store = WorkspaceStore(defaults: defaults)
             var draft = WebsiteDraft()
-            for value in ["", "  ", "example", "ftp://example.org", "foo bar.com", "https://.invalid", "a..b"] {
+            for value in ["", "  ", "example", "ftp://example.org", "foo bar.com", "https://.invalid", "a..b",
+                          "mailto:someone@example.com", "app:note@example.com", "example.com:99999"] {
                 draft.address = value
                 #expect(draft.item == nil && draft.validation(blurred: false) == nil)
                 #expect((draft.validation(blurred: true) == nil) == draft.trimmed.isEmpty)
@@ -94,7 +119,8 @@ struct CreationTests {
             #expect(item.name == "example.com" && item.url.absoluteString == "https://example.com")
             #expect(store.updateWebsite(item.id, name: "Wrong", urlText: "example") != nil)
             #expect(store.websites == [item])
-            for value in ["https://example.com/field?q=4", "http://example.com:8000/test"] {
+            for value in ["https://example.com/field?q=4", "http://example.com:8000/test",
+                          "example.com:8081/project", "example.com/link?next=https://example.org"] {
                 draft.address = value
                 #expect(store.updateWebsite(item.id, name: "Atlas", urlText: value) == nil)
                 #expect(WorkspaceStore(defaults: defaults).websites.first?.url == draft.item?.url)

@@ -17,6 +17,7 @@ import SwiftUI
     private(set) var cancelledByTimeout = false
     private weak var tracking: NSMenu?
     var inspect: (() -> Void)?
+    var chooseFirst = false
 
     func begin() {
         NotificationCenter.default.addObserver(self, selector: #selector(opened),
@@ -38,10 +39,14 @@ import SwiftUI
                 self.frame = menu.accessibilityFrame()
                 self.titles = menu.items.map(\.title)
                 self.inspect?()
-                let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: NSApp.keyWindow?.windowNumber ?? 0,
-                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
-                NSApp.postEvent(escape, atStart: true)
+                let keys: [(String, UInt16)] = self.chooseFirst ? [("\u{f701}", 125), ("\r", 36)] : [("\u{1b}", 53)]
+                for (characters, code) in keys.reversed() {
+                    let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
+                        modifierFlags: code == 125 ? [.numericPad, .function] : [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: NSApp.keyWindow?.windowNumber ?? 0,
+                        context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+                    NSApp.postEvent(event, atStart: true)
+                }
             }
         }
         RunLoop.main.add(sample, forMode: .common)
@@ -235,15 +240,36 @@ import SwiftUI
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1)!
             window.sendEvent(e)
         }
+        func clickCancel(_ sheet: NSWindow, task: Bool) {
+            if let button = views(NSButton.self, in: sheet.contentView!).first(where: { $0.title == tr("Cancel") }) {
+                button.performClick(nil)
+                return
+            }
+            // SwiftUI can draw the standard cancel button without an NSButton subview.
+            // Use its measured centre within the 360 pt English sheet.
+            let point = NSPoint(x: sheet.frame.width - (task ? 141 : 163), y: 32)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
         func move(_ x: CGFloat, _ top: CGFloat = 140) { mouse(w, .mouseMoved, x: x, top: top) }
         func peek() async {
             for _ in 0..<3 {
                 if !w.isKeyWindow { NSApp.activate(); w.makeKeyAndOrderFront(nil); await settle() }
+                // Escape deliberately disarms the edge until the pointer exits.
+                // Let the dismissal and tracking areas settle before re-entry.
                 move(80)
+                await settle(90)
                 move(6)
-                await settle(260)
+                await settle(90)
+                check(!c.presentation.sidebarPeeking)
+                move(7)
+                await settle(170)
                 if c.presentation.sidebarPeeking { break }
-                record("Dwell interrupted, key=\(w.isKeyWindow), active=\(NSApp.isActive), busy=\(c.panelInteractionActive)")
+                record("Dwell interrupted, key=\(w.isKeyWindow), active=\(NSApp.isActive), busy=\(c.panelInteractionActive), marked=\(w.hasMarkedInput), buttons=\(NSEvent.pressedMouseButtons), child=\(w.childWindows?.contains { $0.isVisible && $0.canBecomeKey } == true), resize=\(w.inLiveResize)")
             }
             record("Hover at 6 pt → \(c.presentation.sidebarPeeking), key \(w.isKeyWindow)")
             check(c.presentation.sidebarPeeking && !c.presentation.sidebarExpanded)
@@ -372,6 +398,29 @@ import SwiftUI
                 check(store.tasks == originalTasks && store.websites == originalSites)
             }
         }
+        if interactive, let entry {
+            for task in [true, false] {
+                check(w.makeFirstResponder(entry))
+                let editor = w.firstResponder
+                if task {
+                    let observer = MenuProbe()
+                    observer.chooseFirst = true
+                    observer.begin()
+                    plusButton.performClick(nil)
+                    observer.end()
+                    check(!observer.cancelledByTimeout)
+                } else { plusButton.addWebsite?() }
+                await settle(460)
+                guard let sheet = w.attachedSheet else { record("Missing sheet on Cancel path"); exit(1) }
+                let count = views(NSTextField.self, in: sheet.contentView!).filter { $0.isEditable }.count
+                check(count == (task ? 1 : 2))
+                clickCancel(sheet, task: task)
+                await settle(620)
+                record("Task field, Cancel task=\(task), closed=\(w.attachedSheet == nil), focus=\(w.firstResponder === editor)")
+                check(w.attachedSheet == nil && w.firstResponder === editor && store.tasks == originalTasks && store.websites == originalSites)
+            }
+            record("Menu Down + Return opened one task sheet")
+        }
         plusButton.addTask?()
         await settle(450)
         let creationSheet = w.attachedSheet!
@@ -438,10 +487,37 @@ import SwiftUI
             toggle.performClick(nil)
             record("File menu while hidden: both commands, URL-first focus, fixed validation area, zero preview loads, one website on Return")
         }
+        store.selectedDay = store.today.adding(1)
+        let tomorrowID = originalTasks.first { $0.scheduled == store.displayedDay }!.id
+        store.showCompletedToday = false
+        store.toggleCompleted(tomorrowID)
+        await capture(w, "all-done")
+        check(store.todayPageTasks.isEmpty && store.dayPlan.scope.completed == 1)
+        store.toggleCompleted(tomorrowID)
+        check(store.dayPlan.scope.remaining == 1)
         store.selectedDay = nil
         #endif
         store.selection = .threads
         await capture(w, "threads")
+        #if NEXT
+        do {
+            let empty = ThreadStore(directory: root.deletingLastPathComponent().appendingPathComponent("Empty projects"))
+            let coordinator = ThreadsCoordinator(workspace: store, threads: empty, settings: c.aiSettings)
+            let host = NSHostingView(rootView: ThreadsView(workspace: store, threads: empty, settings: c.aiSettings,
+                attachments: c.attachments, coordinator: coordinator, viewState: ThreadsViewState(),
+                moveRegion: InteractionRegion(kind: .move, began: { _ in }, changed: { _ in }, ended: { _ in })))
+            host.sizingOptions = []
+            let preview = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
+                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            preview.isReleasedWhenClosed = false
+            preview.contentView = host
+            preview.center()
+            preview.makeKeyAndOrderFront(nil)
+            await capture(preview, "projects-empty")
+            preview.close()
+            w.makeKeyAndOrderFront(nil)
+        }
+        #endif
         c.threadsViewState.open(project.id, coordinator: c.threadsCoordinator)
         resize(w, 1280, 850)
         await capture(w, "project-wide")
@@ -596,6 +672,18 @@ import SwiftUI
             record("Notebook sheet task=\(task), returned=\(w.firstResponder === notebook), selection=\(notebook.selectedRange())")
             check(w.firstResponder === notebook && notebook.selectedRange() == selection &&
                          notebook.undoManager === undo && notebook.enclosingScrollView!.contentView.bounds.origin == initialOffset)
+        }
+        for task in [true, false] {
+            let plus = views(RailActionButton.self, in: c.workspaceRoot).first!
+            let originalScroll = notebook.enclosingScrollView?.contentView.bounds.origin
+            if task { plus.addTask?() } else { plus.addWebsite?() }
+            await settle(480)
+            guard let sheet = w.attachedSheet else { record("Missing notebook sheet"); exit(1) }
+            clickCancel(sheet, task: task)
+            await settle(620)
+            record("Note, Cancel task=\(task), closed=\(w.attachedSheet == nil), focus=\(w.firstResponder === notebook)")
+            check(w.attachedSheet == nil && w.firstResponder === notebook && notebook.selectedRange() == selection &&
+                  notebook.undoManager === undo && notebook.enclosingScrollView?.contentView.bounds.origin == originalScroll)
         }
         }
         toggle.performClick(nil)
@@ -805,6 +893,20 @@ import SwiftUI
         NSApp.appearance = NSAppearance(named: .aqua)
         await settle()
         if interactive {
+        #if NEXT
+        let nextDay = store.displayedDay.adding(1)
+        check(w.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: [.command, .option, .numericPad, .function], timestamp: 0, windowNumber: w.windowNumber,
+            context: nil, characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124)!))
+        await settle()
+        check(store.displayedDay == nextDay && views(MarkdownTextView.self, in: c.workspaceRoot).first?.string == "")
+        check(w.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: [.command, .option, .numericPad, .function], timestamp: 0, windowNumber: w.windowNumber,
+            context: nil, characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: false, keyCode: 123)!))
+        await settle()
+        check(store.displayedDay == store.today && views(MarkdownTextView.self, in: c.workspaceRoot).first?.string == sample)
+        record("Window shortcuts opened tomorrow's empty document and restored today's bilingual text")
+        #endif
         let originalHost = c.workspaceRoot.subviews.first
         w.toggleFullScreen(nil)
         for _ in 0..<80 {
@@ -840,6 +942,13 @@ import SwiftUI
         await capture(c.panel, "edge-left")
         Localization.shared.choice = .simplifiedChinese
         await capture(c.panel, "edge-left-zh")
+        #if NEXT
+        store.selectedDay = store.today.adding(1)
+        await capture(c.panel, "edge-tomorrow")
+        store.selectedDay = store.today.adding(365)
+        await capture(c.panel, "edge-next-year")
+        store.selectedDay = nil
+        #endif
         NSApp.appearance = NSAppearance(named: .accessibilityHighContrastDarkAqua)
         ProbeOptions.shared.reduced = true
         await capture(c.panel, "edge-reduced-zh")
@@ -871,6 +980,19 @@ import SwiftUI
                 check(rect.minY >= 38 && rect.maxY <= 80)
                 check(add.leadingRail == (side == .right))
                 if interactive && width == .standard { checkAdd(c.panel) }
+            }
+        }
+        if interactive {
+            for task in [true, false] {
+                let plus = views(RailActionButton.self, in: c.workspaceRoot).first!
+                if task { plus.addTask?() } else { plus.addWebsite?() }
+                await settle(480)
+                guard let sheet = c.panel.attachedSheet else { record("Missing edge sheet"); exit(1) }
+                await capture(sheet, task ? "edge-add-task" : "edge-add-website")
+                check(c.panel.screen?.visibleFrame.contains(sheet.frame) == true)
+                clickCancel(sheet, task: task)
+                await settle(580)
+                check(c.panel.attachedSheet == nil)
             }
         }
         for i in 0..<14 {
@@ -930,6 +1052,22 @@ import SwiftUI
         #if NEXT
         if interactive {
             NSApp.appearance = NSAppearance(named: .aqua)
+            if let item = (NSApp.delegate as? SidePadApp)?.statusItem?.button,
+               let icon = item.image, let bar = item.window {
+                check(icon.isTemplate && Set(icon.representations.map(\.pixelsWide)) == [18,36])
+                record("Status item actual appearance \(item.effectiveAppearance.name.rawValue), \(bar.frame.size), template=true. Window mode policy regular=\(NSApp.activationPolicy() == .regular), Dock tile \(NSApp.dockTile.size)")
+                if bar.isVisible && bar.frame.width <= 60 && bar.frame.height <= 60 {
+                    await capture(bar, "status-item")
+                    let previousAppearance = item.appearance
+                    for (variant, name) in [(NSAppearance.Name.vibrantLight, "light"), (.vibrantDark, "dark")] {
+                        item.appearance = NSAppearance(named: variant)
+                        item.needsDisplay = true
+                        await capture(bar, "status-" + name, wait: 220)
+                        record("Template appearance \(name) \(item.effectiveAppearance.name.rawValue)")
+                    }
+                    item.appearance = previousAppearance
+                }
+            }
             NSApp.orderFrontStandardAboutPanel(nil)
             await settle(420)
             if let about = NSApp.keyWindow, about !== w && about !== c.panel {
@@ -941,6 +1079,9 @@ import SwiftUI
             preview.isReleasedWhenClosed = false
             preview.title = "SidePad  ·  NSWorkspace"
             let fileIcon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+            let runningIcon = NSRunningApplication.current.icon
+            record("NSWorkspace icon \(fileIcon.size), running app icon \(runningIcon?.size ?? .zero)")
+            check(fileIcon.isValid && runningIcon?.isValid == true)
             for (x, y, size) in [(14, 14, 250), (309, 169, 64), (386, 185, 32), (424, 193, 16)] {
                 let image = NSImageView(frame: NSRect(x: x, y: y, width: size, height: size))
                 image.image = fileIcon

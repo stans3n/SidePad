@@ -9,10 +9,19 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var statusItem: NSStatusItem?
 
     static func statusIcon() -> NSImage? {
-        let image = Bundle.main.url(forResource: "SidePadTemplate", withExtension: "png")
-            .flatMap { NSImage(contentsOf: $0) } ?? NSImage(systemSymbolName: "doc", accessibilityDescription: "SidePad")
-        image?.size = NSSize(width: 18, height: 18)
-        image?.isTemplate = true
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size)
+        for name in ["SidePadTemplate", "SidePadTemplate@2x"] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "png"),
+               let data = try? Data(contentsOf: url), let bitmap = NSBitmapImageRep(data: data) {
+                bitmap.size = size
+                image.addRepresentation(bitmap)
+            }
+        }
+        guard !image.representations.isEmpty else {
+            return NSImage(systemSymbolName: "doc", accessibilityDescription: "SidePad")
+        }
+        image.isTemplate = true
         return image
     }
 
@@ -24,7 +33,8 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             if Bundle.main.bundleURL.pathExtension == "app" {
                 guard Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String == "SidePad.icns",
-                      let resources = Bundle.main.resourceURL, statusIcon()?.isTemplate == true else { exit(EXIT_FAILURE) }
+                      let resources = Bundle.main.resourceURL, let mark = statusIcon(), mark.isTemplate,
+                      Set(mark.representations.map(\.pixelsWide)) == [18, 36] else { exit(EXIT_FAILURE) }
                 for (file, size) in [("SidePad.icns", 1024), ("SidePadTemplate.png", 18), ("SidePadTemplate@2x.png", 36)] {
                     let asset = resources.appendingPathComponent(file)
                     guard let image = NSImage(contentsOf: asset), image.isValid,

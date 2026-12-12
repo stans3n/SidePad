@@ -191,7 +191,11 @@ final class WorkspaceStore: ObservableObject {
     @Published var railWidthPreference: RailWidthPreference { didSet { write(.railWidthPreference, railWidthPreference, oldValue) } }
     @Published var showCompletedToday: Bool { didSet { write(.showCompletedToday, showCompletedToday, oldValue) } }
     @Published var chatGPTAutoSleep: Bool { didSet { write(.chatGPTAutoSleep, chatGPTAutoSleep, oldValue) } }
-    @Published private(set) var tasks: [TaskItem]
+    @Published private(set) var tasks: [TaskItem] {
+        didSet { cachedOverview = nil; cachedDay = nil }
+    }
+    private var cachedOverview: TaskOverview?
+    private var cachedDay: (day: PlanDay, scope: TaskScope, moves: [PlanHistory])?
     @Published private(set) var websites: [WebItem]
     @Published var draggedTaskID: UUID? = nil
     @Published var hoveredTaskSection: Bool? = nil
@@ -324,7 +328,7 @@ final class WorkspaceStore: ObservableObject {
     @discardableResult
     func navigate(to target: WorkspaceSelection, composing: Bool) -> Bool {
         guard !composing, documents.flushAll() else { return false }
-        if target == .today { selectedDay = nil }
+        if target == .today && selectedDay != nil { selectedDay = nil }
         if selection != target { selection = target }
         return true
     }
@@ -493,17 +497,28 @@ final class WorkspaceStore: ObservableObject {
         _ = commitSites(items)
     }
 
-    var todayTasks: [TaskItem] { tasks.filter { !$0.isCompleted && $0.scheduled == today }.sorted { $0.sortOrder < $1.sortOrder } }
-    var todayPageTasks: [TaskItem] {
-        TaskScope(tasks, on: displayedDay).visible(showCompleted: showCompletedToday)
+    var overview: TaskOverview {
+        if let cachedOverview, cachedOverview.day == today { return cachedOverview }
+        let projection = TaskOverview(records: tasks, day: today)
+        cachedOverview = projection
+        return projection
     }
-    var inboxTasks: [TaskItem] { tasks.filter { !$0.isCompleted && $0.scheduled == nil && $0.filed != true }.sorted { $0.sortOrder < $1.sortOrder } }
-    var otherPlans: [TaskItem] {
-        tasks.filter { !$0.isCompleted && $0.scheduled != nil && $0.scheduled != today }
-            .sorted { ($0.scheduled!, $0.sortOrder) < ($1.scheduled!, $1.sortOrder) }
+
+    var dayPlan: (day: PlanDay, scope: TaskScope, moves: [PlanHistory]) {
+        let day = displayedDay
+        if let cachedDay, cachedDay.day == day { return cachedDay }
+        let moves = tasks.compactMap(\.moves).flatMap { $0.filter { $0.from == day } }
+        let plan = (day, TaskScope(tasks, on: day), moves)
+        cachedDay = plan
+        return plan
     }
-    var retainedNotes: [TaskItem] { tasks.filter { $0.filed == true && $0.threadID == nil && $0.scheduled == nil } }
-    var completedTasks: [TaskItem] { tasks.filter(\.isCompleted).sorted { $0.sortOrder < $1.sortOrder } }
+
+    var todayTasks: [TaskItem] { overview.today }
+    var todayPageTasks: [TaskItem] { dayPlan.scope.visible(showCompleted: showCompletedToday) }
+    var inboxTasks: [TaskItem] { overview.inbox }
+    var otherPlans: [TaskItem] { overview.other }
+    var retainedNotes: [TaskItem] { overview.notes }
+    var completedTasks: [TaskItem] { overview.completed }
 
     @discardableResult
     func addTask(_ title: String, toToday: Bool) -> Bool {
@@ -571,7 +586,7 @@ final class WorkspaceStore: ObservableObject {
 
     func deleteTask(_ id: UUID) { removeTasks(where: { $0.id == id }) }
 
-    func clearCompleted() { removeTasks(where: { $0.isCompleted }) }
+    func clearCompleted() { removeTasks(where: { $0.isAction && $0.isCompleted }) }
 
     private func removeTasks(where predicate: (TaskItem) -> Bool) {
         guard !isReadOnly else { return }

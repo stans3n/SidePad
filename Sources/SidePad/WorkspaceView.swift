@@ -197,6 +197,7 @@ enum WebsiteRailAction: Equatable {
 }
 
 struct WorkspaceView: View {
+    @Environment(\.workspaceComposing) private var composing
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @StateObject private var entries = TaskEntryDrafts()
     @ObservedObject var presentation: WindowPresentation
@@ -306,8 +307,8 @@ struct WorkspaceView: View {
     }
 
     private var page: some View {
-        let scope = TaskScope(store.selection == .tasks || store.selection == .today ? store.tasks : [],
-                              on: store.selection == .today ? store.displayedDay : nil)
+        let scope = store.selection == .tasks ? store.overview.scope
+            : (store.selection == .today ? store.dayPlan.scope : TaskScope([]))
         return VStack(spacing: 0) {
             if store.selection == .today || store.selection == .tasks { header(scope) }
             if let error = store.persistenceError ?? store.taskError {
@@ -342,7 +343,7 @@ struct WorkspaceView: View {
             .accessibilityLabel(tr("Drag SidePad window"))
             .overlay {
                 if store.selection == .today {
-                    PlanHeader(store: store, scope: scope).padding(.horizontal, 10)
+                    PlanHeader(store: store, scope: scope).padding(.horizontal, isEdge ? 10 : PadStyle.groupGap)
                 } else {
                     HStack(spacing: PadStyle.rowInset) {
                         Text(tr("Tasks")).font(PadStyle.title)
@@ -354,7 +355,7 @@ struct WorkspaceView: View {
                         }
                     }
                     .frame(maxWidth: TaskLayout.readable)
-                    .padding(.horizontal, isEdge ? 10 : 22)
+                    .padding(.horizontal, isEdge ? 10 : PadStyle.gutter)
                 }
             }
             .frame(height: store.selection == .today ? HeaderMetrics.todayHeight : HeaderMetrics.regularHeight)
@@ -579,7 +580,7 @@ struct WorkspaceView: View {
 
     private func select(_ selection: WorkspaceSelection) {
         if covered && !settingsPresenter.dismiss() { return }
-        if store.navigate(to: selection, composing: NSApp.keyWindow?.hasMarkedInput == true) { dismissSidebar() }
+        if store.navigate(to: selection, composing: composing()) { dismissSidebar() }
     }
 
     private func showCurrentWebsiteControls(for item: WebItem, fromMenu: Bool = false) {
@@ -771,7 +772,9 @@ private struct TaskEntryView: View {
 
 struct TaskRow: View {
     let task: TaskItem
-    @ObservedObject var store: WorkspaceStore
+    // The containing list observes changes and supplies a new task value.
+    // A row should not rebuild its menus for each panel resize or slider tick.
+    let store: WorkspaceStore
     var addSubtask: (() -> Void)? = nil
     var editDetails: (() -> Void)? = nil
     var openHistory: (() -> Void)? = nil
@@ -850,7 +853,9 @@ struct TaskRow: View {
         if task.isAction, let addSubtask { Button(tr("Add Subtask…"), action: addSubtask) }
         if task.isAction, let editDetails { Button(tr("Task Details…"), action: editDetails) }
         Divider()
-        Button(task.isToday ? tr("Remove from Today") : tr("Move to Today")) { store.setToday(task.id, !task.isToday) }
+        Button(task.scheduled == store.today ? tr("Remove from Today") : tr("Move to Today")) {
+            store.setToday(task.id, task.scheduled != store.today)
+        }
         Button(tr("Schedule…")) { scheduling = true }
         if !task.isCompleted {
             if task.scheduled != store.today.adding(1) {
@@ -964,13 +969,34 @@ private struct TaskDropTarget: ViewModifier {
     }
 }
 
+/// Both task lists route history to the owning workspace's sheet. Compare
+/// the row's inputs, including the clock and language, not that closure's
+/// identity. Project detail uses TaskRow directly with its own editor actions.
+private struct ListedTask: View, Equatable {
+    let task: TaskItem
+    let today: PlanDay
+    let page: WorkspaceSelection
+    let language: AppLanguage
+    let store: WorkspaceStore
+    let openHistory: (UUID) -> Void
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.store === b.store && a.today == b.today && a.page == b.page && a.language == b.language
+            && a.task == b.task
+    }
+
+    var body: some View {
+        TaskRow(task: task, store: store, openHistory: { openHistory(task.id) })
+    }
+}
+
 private struct TaskSection: View {
     let title: String
     let tasks: [TaskItem]
     @ObservedObject var store: WorkspaceStore
     var showHeader = true
     var dropToToday: Bool? = nil
-    var openTaskHistory: ((UUID) -> Void)? = nil
+    let openTaskHistory: (UUID) -> Void
     @State private var targeted = false
     var completed = false
     @State private var expanded = false
@@ -981,6 +1007,15 @@ private struct TaskSection: View {
             Text("\(tasks.count)").font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
         }
     }
+    private var rows: some View {
+        ForEach(tasks) { task in
+            ListedTask(task: task, today: store.today, page: store.selection,
+                       language: Localization.shared.resolved, store: store, openHistory: openTaskHistory)
+                .equatable()
+                .modifier(TaskDragAndDrop(store: store, task: task, toToday: dropToToday))
+        }
+    }
+
     private var highlighted: Bool {
         store.draggedTaskID != nil && (targeted || (dropToToday != nil && store.hoveredTaskSection == dropToToday))
     }
@@ -1017,11 +1052,9 @@ private struct TaskSection: View {
                 .padding(.bottom, 3)
             }
             if !completed || expanded {
-                ForEach(tasks) { task in
-                    TaskRow(task: task, store: store,
-                            openHistory: openTaskHistory.map { action in { action(task.id) } })
-                        .modifier(TaskDragAndDrop(store: store, task: task, toToday: dropToToday))
-                }
+                if tasks.count > 40 {
+                    LazyVStack(alignment: .leading, spacing: TaskLayout.rowSpacing) { rows }
+                } else { rows }
             }
             if let dropToToday {
                 TaskEntryView(title: dropToToday ? tr("Add to Today") : tr("Add to Inbox"),
@@ -1054,7 +1087,7 @@ private struct TaskSection: View {
 }
 
 private struct TaskDragAndDrop: ViewModifier {
-    @ObservedObject var store: WorkspaceStore
+    let store: WorkspaceStore
     let task: TaskItem
     let toToday: Bool?
 
@@ -1082,11 +1115,12 @@ private struct NativePage<Content: View>: View {
 }
 
 struct TodayView: View {
+    @Environment(\.workspaceComposing) private var composing
     let scope: TaskScope
     @State private var revealCompleted = false
     @ObservedObject var store: WorkspaceStore
     let preferredHeight: (CGFloat) -> Void
-    var openTaskHistory: ((UUID) -> Void)? = nil
+    let openTaskHistory: (UUID) -> Void
     @Environment(\.workspaceMode) private var mode
     @State private var taskHeight: CGFloat = 0
 
@@ -1115,7 +1149,7 @@ struct TodayView: View {
                                 revealCompleted.toggle()
                             }.buttonStyle(.link).font(PadStyle.secondary).padding(.horizontal, PadStyle.rowInset)
                         }
-                        PlanMoves(entries: store.tasks.flatMap { $0.moves ?? [] }.filter { $0.from == day })
+                        PlanMoves(entries: store.dayPlan.moves)
                         if split { allTasks }
                     }
                     .frame(width: split ? min(450, max(268, width * 0.42)) : nil, alignment: .leading)
@@ -1137,7 +1171,7 @@ struct TodayView: View {
     }
 
     private var allTasks: some View {
-        Button { store.navigate(to: .tasks, composing: NSApp.keyWindow?.hasMarkedInput == true) } label: {
+        Button { store.navigate(to: .tasks, composing: composing()) } label: {
             HStack {
                 Text(tr("All Tasks"))
                 Spacer()
@@ -1156,7 +1190,7 @@ struct TodayView: View {
 struct TasksView: View {
     let scope: TaskScope
     @ObservedObject var store: WorkspaceStore
-    var openTaskHistory: ((UUID) -> Void)? = nil
+    let openTaskHistory: (UUID) -> Void
     var body: some View {
         NativePage {
             VStack(alignment: .leading, spacing: TaskLayout.sectionSpacing) {
@@ -1176,7 +1210,7 @@ struct TasksView: View {
                 }
                 if scope.completed > 0 {
                     TaskSection(title: tr("Completed"),
-                                tasks: scope.records.filter { $0.isAction && $0.isCompleted }.sorted { $0.sortOrder < $1.sortOrder },
+                                tasks: store.completedTasks,
                                 store: store, openTaskHistory: openTaskHistory, completed: true)
                 }
             }

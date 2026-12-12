@@ -142,3 +142,35 @@ struct TaskScope {
         }
     }
 }
+
+/// Derived lists are reused while adjusting presentation preferences. Their
+/// lifetime is bounded by the next task edit or change of local day.
+struct TaskOverview {
+    let day: PlanDay
+    let scope: TaskScope
+    private(set) var today = [TaskItem]()
+    private(set) var inbox = [TaskItem]()
+    private(set) var other = [TaskItem]()
+    private(set) var notes = [TaskItem]()
+    private(set) var completed = [TaskItem]()
+
+    init(records: [TaskItem], day: PlanDay) {
+        self.day = day
+        scope = TaskScope(records)
+        for record in records {
+            if record.isCompleted && record.isAction {
+                completed.append(record)
+            } else if let scheduled = record.scheduled {
+                if scheduled == day { today.append(record) } else { other.append(record) }
+            } else if record.filed != true {
+                inbox.append(record)
+            } else if record.threadID == nil {
+                notes.append(record)
+            }
+        }
+        today.sort { $0.sortOrder < $1.sortOrder }
+        inbox.sort { $0.sortOrder < $1.sortOrder }
+        completed.sort { $0.sortOrder < $1.sortOrder }
+        other.sort { ($0.scheduled!, $0.sortOrder) < ($1.scheduled!, $1.sortOrder) }
+    }
+}

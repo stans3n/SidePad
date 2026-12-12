@@ -156,6 +156,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             preferredTodayHeight: { [weak self] in self?.setTodayPreferredHeight($0) },
             actionMenuInteraction: { [weak self] in self?.setActionMenuPresented($0) },
             dismissSidebar: { [weak self] in self?.workspaceWindow.sidebar.dismiss() })
+            .environment(\.workspaceComposing, { [weak self] in self?.activeWindow.hasMarkedInput == true })
             .environment(\.workspaceFieldEditor, { [weak self] in self?.activeWindow.firstResponder as? NSTextView }))
         host.sizingOptions = []
         host.wantsLayer = true
@@ -236,12 +237,15 @@ final class PanelController: NSObject, NSWindowDelegate {
             if let self {
                 let store = self.store
                 // @Published emits before assignment, so compare against the previous URLs here.
+                let previousURLs = Dictionary(store.websites.map { ($0.id, $0.url) }, uniquingKeysWith: { first, _ in first })
                 for site in sites {
-                    if let previous = store.webItem(id: site.id), previous.url != site.url {
+                    if let previous = previousURLs[site.id], previous != site.url {
                         self.webContent.updateSite(site, selected: store.selection == .web(site.id))
                     }
                 }
-                self.webContent.reconcile([store.webItems[0]] + sites, selection: store.selection)
+                var builtIn = WebItem.chatGPT
+                builtIn.autoSleepWhenInactive = store.chatGPTAutoSleep
+                self.webContent.reconcile([builtIn] + sites, selection: store.selection)
             }
             DispatchQueue.main.async {
                 guard let self, self.store.selection.presentation == .today,

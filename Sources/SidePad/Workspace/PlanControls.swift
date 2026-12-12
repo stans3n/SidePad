@@ -3,7 +3,9 @@ import SwiftUI
 struct PlanHeader: View {
     @ObservedObject var store: WorkspaceStore
     let scope: TaskScope
+    @Environment(\.workspaceComposing) private var composing
     @State private var calendar = false
+    @State private var narrow = false
     private var date: PlanDay { store.displayedDay }
 
     var body: some View {
@@ -15,8 +17,22 @@ struct PlanHeader: View {
                             .font(PadStyle.title).lineLimit(1)
                         Image(systemName: "chevron.down").font(PadStyle.metadata).foregroundStyle(.secondary)
                     }
-                    Text(date.localNoon, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
-                        .font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(1)
+                    ViewThatFits(in: .horizontal) {
+                        Text(date.localNoon, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+                            .fixedSize()
+                        if date.id.prefix(4) == store.today.id.prefix(4) {
+                            Text(date.localNoon, format: .dateTime.month(.abbreviated).day())
+                        } else {
+                            Text(date.localNoon, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
+                        }
+                    }
+                    .font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(date.localNoon, format: .dateTime.weekday(.wide).month().day().year()))
+                    if narrow, let status = scope.status {
+                        Text(status).font(PadStyle.secondary).foregroundStyle(.secondary)
+                            .monospacedDigit().lineLimit(1)
+                    }
                 }
                 .padding(.horizontal, 4).frame(minHeight: 44)
             }
@@ -29,12 +45,10 @@ struct PlanHeader: View {
                 }.padding()
             }
             Spacer(minLength: 0)
-            if let status = scope.status {
-                ViewThatFits(in: .horizontal) {
-                    Text(status).fixedSize().font(PadStyle.secondary).monospacedDigit()
-                        .foregroundStyle(.secondary).padding(.trailing, 8)
-                    Color.clear.frame(width: 0, height: 1).accessibilityLabel(status)
-                }.layoutPriority(-1)
+            if !narrow, let status = scope.status {
+                Text(status).font(PadStyle.secondary).monospacedDigit()
+                    .foregroundStyle(.secondary).padding(.trailing, PadStyle.rowInset)
+                    .lineLimit(1).layoutPriority(-1)
             }
             if date != store.today {
                 Button { select(store.today) } label: {
@@ -48,10 +62,11 @@ struct PlanHeader: View {
                 Image(systemName: "chevron.right").padIcon(tr("Next day"))
             }.buttonStyle(PadRowStyle()).keyboardShortcut(.rightArrow, modifiers: [.command, .option])
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width < 310 } action: { narrow = $0 }
     }
 
     private func select(_ target: PlanDay) {
-        guard NSApp.keyWindow?.hasMarkedInput != true else { NSSound.beep(); return }
+        guard !composing() else { NSSound.beep(); return }
         guard store.documents.document(.day(date)).flush() else { return }
         calendar = false
         store.selectedDay = target == store.today ? nil : target

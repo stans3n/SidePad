@@ -44,6 +44,7 @@ if not old:
     patch("Sources/SidePad/WebContent.swift", "func load(_ url: URL) {",
           "func load(_ url: URL) { Measurements.loads += 1")
 if sys.argv[1] == 'after':
+    patch('Sources/SidePad/SidePadApp.swift', 'private var statusItem: NSStatusItem?', 'var statusItem: NSStatusItem?')
     patch("Sources/SidePad/WebContent.swift", '["http", "https", "about", "blob"]',
           '["http", "https", "about", "blob", "offline-asset"]')
     patch("Sources/SidePad/WebContent.swift", "return configuration",

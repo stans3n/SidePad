@@ -59,8 +59,11 @@ enum SidePadResources {
             didChange?()
         }
     }
-    var preferred = Locale.preferredLanguages
-    var resolved: AppLanguage { choice.resolved(preferred: preferred) }
+    var preferred = Locale.preferredLanguages {
+        didSet { systemLanguage = AppLanguage.system.resolved(preferred: preferred) }
+    }
+    private var systemLanguage = AppLanguage.system.resolved(preferred: Locale.preferredLanguages)
+    var resolved: AppLanguage { choice == .system ? systemLanguage : choice }
     var locale: Locale { Locale(identifier: resolved.rawValue) }
 
     init(defaults: UserDefaults) {
@@ -76,6 +79,11 @@ enum SidePadResources {
     func text(_ key: String, values: [String] = []) -> String {
         let pattern = resolved == .simplifiedChinese ? Self.chinese[key] ?? key : Self.interfaceTitle(key)
         guard !values.isEmpty else { return pattern }
+        // Task rows have several one-argument accessibility labels. A literal
+        // replacement avoids compiling a regex per label on every layout pass.
+        if values.count == 1 {
+            return pattern.replacingOccurrences(of: "{0}", with: values[0], options: .literal)
+        }
         // Replace in a single pass. Values such as a document title containing
         // "{1}" or "%@" must never become another format directive.
         return pattern.replacing(#/\{([0-9])\}/#) { match in
@@ -152,12 +160,17 @@ extension Localization {
 
     /// Only translate known UI templates, before interpolating the user's
     /// project titles, paths or provider responses. Persisted identifiers stay intact.
-    static func interfaceTitle(_ key: String) -> String {
-        guard key.contains("Thread"), chinese[key] != nil else { return key }
-        return key.replacingOccurrences(of: "Threads Attachments", with: "Attachments")
-            .replacingOccurrences(of: "Threads", with: "Projects")
-            .replacingOccurrences(of: "Thread", with: "Project")
-    }
+    private static let projectTitles: [String: String] = {
+        var titles = [String: String]()
+        for key in chinese.keys where key.contains("Thread") {
+            titles[key] = key.replacingOccurrences(of: "Threads Attachments", with: "Attachments")
+                .replacingOccurrences(of: "Threads", with: "Projects")
+                .replacingOccurrences(of: "Thread", with: "Project")
+        }
+        return titles
+    }()
+
+    static func interfaceTitle(_ key: String) -> String { projectTitles[key] ?? key }
 
     func message(_ message: String) -> String {
         if let result = Self.chinese[message] {

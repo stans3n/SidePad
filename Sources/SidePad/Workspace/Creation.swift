@@ -68,8 +68,20 @@ struct WebsiteDraft: Equatable {
     var item: WebItem? {
         let text = trimmed
         guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { return nil }
-        let candidate = text.contains("://") ? text : "https://" + text
+        let lower = text.lowercased()
+        let explicit = lower.hasPrefix("http://") || lower.hasPrefix("https://")
+        if !explicit {
+            // A colon in a bare authority introduces a port. Reject schemes such
+            // as mailto: before URLComponents can interpret them as a login.
+            let authority = text.prefix { !"/?#".contains($0) }
+            if let colon = authority.firstIndex(of: ":") {
+                let port = authority[authority.index(after: colon)...]
+                guard let number = UInt16(port), number > 0 else { return nil }
+            }
+        }
+        let candidate = explicit ? text : "https://" + text
         guard let parts = URLComponents(string: candidate),
+              parts.port.map({ (1...65535).contains($0) }) ?? true,
               ["http", "https"].contains(parts.scheme?.lowercased() ?? ""),
               let host = parts.host, host.contains("."), !host.contains(where: \.isWhitespace),
               !host.split(separator: ".", omittingEmptySubsequences: false).contains(where: \.isEmpty),

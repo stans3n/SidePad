@@ -159,7 +159,14 @@ struct DailyWindowAcceptanceTests {
             #expect(store.tasks.first?.isCompleted == true)
 
             try navigateDay(in: window, forward: true)
-            try await waitUntil { self.editors(in: c.workspaceRoot).first?.string == "" }
+            try await waitUntil { store.displayedDay == day.adding(1) }
+            // Other suites can occlude this window. Give the hosting view
+            // the layout pass it would receive on the next visible frame.
+            try await waitUntil {
+                c.workspaceRoot.layoutSubtreeIfNeeded()
+                let visible = self.editors(in: c.workspaceRoot)
+                return visible.count == 1 && visible.first?.string == ""
+            }
             #expect(store.displayedDay == day.adding(1))
             let nextEditor = try #require(editors(in: c.workspaceRoot).first)
             try #require(window.makeFirstResponder(nextEditor))
@@ -168,7 +175,12 @@ struct DailyWindowAcceptanceTests {
             let next = library.document(.day(day.adding(1)))
             #expect(next.record.body == tomorrow && doc.record.body == done)
             try navigateDay(in: window, forward: false)
-            try await waitUntil { self.editors(in: c.workspaceRoot).first?.string == done && !next.dirty }
+            try await waitUntil { store.displayedDay == day }
+            try await waitUntil {
+                c.workspaceRoot.layoutSubtreeIfNeeded()
+                let visible = self.editors(in: c.workspaceRoot)
+                return visible.count == 1 && visible.first?.string == done && !next.dirty
+            }
             #expect(store.displayedDay == day)
             try next.verify()
         }

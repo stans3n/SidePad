@@ -120,16 +120,23 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     func wake(_ id: UUID, url: URL) {
         showingWebsite = true
         if sleepingIDs.contains(id) { sleepingIDs.remove(id) }
-        if activeID == id { return }
+        if activeID == id && current?.siteURL == url { return }
+        if let old = [current, recent].compactMap({ $0 }).first(where: { $0.id == id && $0.siteURL != url }) {
+            discard(old)
+            if old === current { current = nil } else { recent = nil }
+            restorationURLs[id] = nil
+        }
         // Detaching a WKWebView preserves the page's form fields, scroll and
         // history in WebKit. No DOM state is extracted or persisted.
-        let returning = recent?.id == id && recent?.siteURL == url ? recent : nil
-        if returning == nil, current != nil { discard(recent) }
-        if returning != nil || current != nil { recent = current }
-        if let returning {
+        if let returning = recent, returning.id == id {
+            recent = current
             current = returning
             syncControls()
             return
+        }
+        if let current {
+            discard(recent)
+            recent = current
         }
         let page = Page(id: id, url: url, isolated: fixtureHTML != nil)
         page.view.navigationDelegate = self
