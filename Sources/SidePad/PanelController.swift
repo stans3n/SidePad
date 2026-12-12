@@ -92,7 +92,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var restoreWebsiteWhenShown = false
 
     init(loadPage: Bool = true, store: WorkspaceStore? = nil, threads: ThreadStore? = nil, aiSettings: AISettingsStore? = nil, attachments: AttachmentStore? = nil,
-         launchApplication: Bool = false,
+         launchApplication: Bool = false, webSession: WebContent? = nil,
          reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
         self.reduceMotion = reduceMotion
         self.store = store ?? WorkspaceStore()
@@ -103,7 +103,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         self.attachments = attachments ?? AttachmentStore()
         threadsCoordinator = ThreadsCoordinator(workspace: self.store, threads: self.threads, settings: self.aiSettings)
         threadsViewState = ThreadsViewState()
-        webContent = WebContent(loadPage: false)
+        let isolated = self.store.defaults !== UserDefaults.standard
+        webContent = webSession ?? WebContent(loadPage: false, icons: .forApplication(isolated: isolated),
+                                                fixtureHTML: isolated ? "<p>Offline website fixture</p>" : nil)
         panel = SidePadPanel(contentRect: .zero, styleMask: [.borderless, .resizable, .nonactivatingPanel],
                              backing: .buffered, defer: false)
         super.init()

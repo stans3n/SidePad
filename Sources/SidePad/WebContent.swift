@@ -20,7 +20,13 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     private(set) var restorationURLs: [UUID: URL] = [:]
     private(set) var activeID: UUID?
 
-    init(loadPage: Bool = true) {
+    let icons: FaviconStore
+    private let fixtureHTML: String?
+    private var siteURL: URL?
+
+    init(loadPage: Bool = true, icons: FaviconStore? = nil, fixtureHTML: String? = nil) {
+        self.icons = icons ?? .forApplication(isolated: fixtureHTML != nil)
+        self.fixtureHTML = fixtureHTML
         super.init()
         if loadPage { open(WebItem.chatGPTID, url: Self.initialURL) }
     }
@@ -34,7 +40,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             if store?.webItem(id: previous)?.autoSleepWhenInactive == true { sleep(previous) }
         }
         guard case let .web(id) = selection, let item = store?.webItem(id: id) else { return }
-        if activeID != id || webView == nil { wake(id, url: lastURL(for: item)) }
+        if activeID != id || webView == nil { wake(id, url: item.url) }
     }
 
     func sleep(_ id: UUID) {
@@ -55,26 +61,46 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     func wake(_ id: UUID, url: URL) {
         sleepingIDs.remove(id)
         if activeID == id, webView != nil { return }
-        open(id, url: restorationURLs[id] ?? url)
+        open(id, url: url)
     }
 
     private func open(_ id: UUID, url: URL) {
         activeID = id
+        siteURL = url
         if webView == nil {
             let configuration = WKWebViewConfiguration()
-            configuration.websiteDataStore = .default()
+            configuration.websiteDataStore = fixtureHTML == nil ? .default() : .nonPersistent()
             let view = ClickableWebView(frame: .zero, configuration: configuration)
             view.navigationDelegate = self
             view.uiDelegate = self
             view.autoresizingMask = [.width, .height]
             webView = view
         }
-        load(url)
+        load(restorationURLs[id] ?? url)
     }
 
     func load(_ url: URL) {
         resetLoadState()
-        navigation = webView?.load(URLRequest(url: url))
+        guard let webView else { return }
+        if let fixtureHTML {
+            navigation = webView.loadHTMLString(fixtureHTML, baseURL: nil)
+        } else {
+            navigation = webView.load(URLRequest(url: url))
+        }
+        if let siteURL { icons.refresh(siteURL) }
+    }
+
+    func updateSite(_ item: WebItem, selected: Bool) {
+        rememberURL(item.url, for: item.id)
+        guard activeID == item.id, siteURL != item.url else { return }
+        if selected {
+            siteURL = item.url
+            load(item.url)
+        } else {
+            // A background editor must never navigate the currently displayed site.
+            sleep(item.id)
+            rememberURL(item.url, for: item.id)
+        }
     }
     func retry(_ item: WebItem) { load(failedURL ?? lastURL(for: item)) }
     private func resetLoadState() {
@@ -88,7 +114,11 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
     func goBack() { webView?.goBack() }
     func goForward() { webView?.goForward() }
-    func reload() { webView?.reload() }
+    func reload() {
+        guard let webView else { return }
+        if let siteURL { icons.refresh(siteURL) }
+        webView.reload()
+    }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard webView === self.webView else { return }

@@ -106,7 +106,7 @@ struct SidePadTests {
         let store = WorkspaceStore(defaults: defaults)
         #expect(store.addWebsite(name: "Example", urlText: "example.com") == nil)
         let id = store.websites[0].id
-        let content = WebContent(loadPage: false)
+        let content = WebContent(loadPage: false, fixtureHTML: "<p>Local</p>")
         content.sleep(id)
         store.selection = .today
         store.setAutoSleep(id, enabled: true)
@@ -130,7 +130,7 @@ struct SidePadTests {
             controller.store.selection = .web(WebItem.chatGPTID)
             let webView = controller.webContent.webView
             #expect(WebContent.initialURL.absoluteString == "https://chatgpt.com/")
-            #expect(webView?.configuration.websiteDataStore.isPersistent == true)
+            #expect(webView?.configuration.websiteDataStore.isPersistent == false)
             let originalSurface = panel.contentView
             if #available(macOS 26, *) { #expect(originalSurface is NSGlassEffectView) }
             else { #expect(originalSurface is NSVisualEffectView) }
@@ -218,7 +218,7 @@ struct SidePadTests {
         let id = store.websites[0].id
         store.setAutoSleep(id, enabled: true)
         #expect(WorkspaceStore(defaults: defaults).webItem(id: id)?.autoSleepWhenInactive == true)
-        let content = WebContent(loadPage: false)
+        let content = WebContent(loadPage: false, fixtureHTML: "<p>Local</p>")
         let page = URL(string: "https://example.com/deep/page")!
         content.rememberURL(page, for: id)
         content.select(.web(id), store: store)
