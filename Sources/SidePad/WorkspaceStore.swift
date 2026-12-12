@@ -186,6 +186,20 @@ final class WorkspaceStore: ObservableObject {
     var draftingDay: PlanDay?
 
 
+    lazy var documents: DocumentLibrary = {
+        let demo = Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") as? Bool == true
+        let isApp = defaults === UserDefaults.standard && !demo
+        let root: URL
+        if isApp {
+            root = ThreadStore.defaultDirectory.deletingLastPathComponent().appendingPathComponent("Workspace-v1")
+        } else if demo {
+            root = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Demo Workspace-v1")
+        } else {
+            root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("SidePad-test-" + UUID().uuidString)
+        }
+        return DocumentLibrary(directory: root, allowConnection: isApp)
+    }()
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         persistedData = defaults.data(forKey: Self.key)
