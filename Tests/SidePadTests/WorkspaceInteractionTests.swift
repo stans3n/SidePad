@@ -18,6 +18,21 @@ struct WorkspaceInteractionTests {
         try await run(WorkspaceStore(defaults: defaults), ThreadStore(directory: directory), defaults)
     }
 
+    @Test func privateDragHasNoTextAndExplicitTodayExitsDateBrowsing() async throws {
+        let marker = TaskDragView.marker()
+        #expect(marker.types.map(\.rawValue) == [TaskDragView.markerType.identifier])
+        #expect(marker.string(forType: .string) == nil)
+        try await fixture { store, _, _ in
+            let day = store.today.adding(3)
+            store.selectedDay = day
+            #expect(!store.navigate(to: .today, composing: true))
+            #expect(store.displayedDay == day)
+            #expect(store.navigate(to: .tasks, composing: false))
+            #expect(store.navigate(to: .today, composing: false))
+            #expect(store.displayedDay == store.today && store.selectedDay == nil)
+        }
+    }
+
     @Test func returnToBrowserRestoresQueryAndCreationHasVisibleSelection() async throws {
         try await fixture { workspace, threads, defaults in
             let state = ThreadsViewState()

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct InteractionRegion: NSViewRepresentable {
     enum Kind { case move, resize, resizeWidth }
@@ -56,7 +57,6 @@ final class RegionView: NSView {
 }
 
 struct TaskDragSurface: NSViewRepresentable {
-    let id: UUID
     let title: String
     let clicked: () -> Void
     let dragBegan: () -> Void
@@ -69,7 +69,6 @@ struct TaskDragSurface: NSViewRepresentable {
         return view
     }
     func updateNSView(_ view: TaskDragView, context: Context) {
-        view.id = id
         view.title = title
         view.clicked = clicked
         view.dragBegan = dragBegan
@@ -78,7 +77,15 @@ struct TaskDragSurface: NSViewRepresentable {
 }
 
 final class TaskDragView: NSView, NSDraggingSource {
-    var id = UUID()
+    // Only a one-use marker enters the pasteboard. The workspace owns
+    // the actual task identity until this in-app drag ends.
+    static let markerType = UTType(exportedAs: "local.sidepad.task-move")
+    static func marker() -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(UUID().uuidString, forType: .init(markerType.identifier))
+        return item
+    }
+
     var title = ""
     var clicked: (() -> Void)?
     var dragBegan: (() -> Void)?
@@ -98,7 +105,7 @@ final class TaskDragView: NSView, NSDraggingSource {
         guard hypot(point.x - start.x, point.y - start.y) >= 4 else { return }
         dragging = true
         dragBegan?()
-        let item = NSDraggingItem(pasteboardWriter: id.uuidString as NSString)
+        let item = NSDraggingItem(pasteboardWriter: Self.marker())
         let image = NSImage(size: bounds.size)
         image.lockFocus()
         (title as NSString).draw(in: bounds, withAttributes: [
@@ -114,7 +121,7 @@ final class TaskDragView: NSView, NSDraggingSource {
     }
     override func rightMouseDown(with event: NSEvent) { super.rightMouseDown(with: event) }
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        [.copy, .move]
+        context == .withinApplication ? [.move, .copy] : []
     }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         dragging = false

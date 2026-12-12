@@ -848,6 +848,7 @@ private struct ThreadDetailView: View {
     @State private var showCompletedTasks = false
     @State private var showHistory = false
     @State private var showResources = false
+    @State private var showNotebook = false
     @State private var showBlockers = false
     @State private var editingNext = false
     @State private var originalNext = ""
@@ -922,6 +923,7 @@ private struct ThreadDetailView: View {
                     viewState.isDirty(thread.id) ? "Save your edits first" : "Save where you stopped")
             }
             .font(PadStyle.secondary.weight(.medium)).lineLimit(1)
+            ProjectWorkflowActions(thread: thread, workspace: workspace)
             if showHistory {
                 ProjectHistoryView(thread: thread, tasks: tasks)
                     .transition(.opacity)
@@ -932,8 +934,12 @@ private struct ThreadDetailView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                MemoryDisclosure("Tasks", symbol: "checklist", detail: "\(tasks.filter { !$0.isCompleted }.count) open", isExpanded: $showTasks) {
+                MemoryDisclosure("Tasks", symbol: "checklist", detail: "\(tasks.filter { !$0.isCompleted && $0.isAction }.count) open", isExpanded: $showTasks) {
                     taskSection
+                }
+                MemoryDisclosure("Project Notebook", symbol: "book", isExpanded: $showNotebook) {
+                    NotebookPane(library: workspace.documents, doc: workspace.documents.document(.project(thread.id)),
+                                 title: "Notebook").id(thread.id).frame(height: 320)
                 }
                 MemoryDisclosure("Project Context", symbol: "text.alignleft", isExpanded: $showContext) {
                     projectContext
@@ -943,7 +949,7 @@ private struct ThreadDetailView: View {
                         if resourceLinks.isEmpty { Text("No linked resources yet.").font(PadStyle.secondary).foregroundStyle(.secondary) }
                         ForEach(resourceLinks, id: \.absoluteString) { url in
                             Button {
-                                if !NSWorkspace.shared.open(url) { viewState.errorMessage = "Could not open this resource. Check its location or update the link." }
+                                openReference(url)
                             } label: {
                                 Label(url.isFileURL ? url.lastPathComponent : url.absoluteString, systemImage: url.isFileURL ? "doc" : "arrow.up.right")
                                     .font(PadStyle.body).lineLimit(2).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
@@ -966,8 +972,8 @@ private struct ThreadDetailView: View {
         .onExitCommand {
             if editingNext { cancelNext() }
             else if showHistory { showHistory = false }
-            else if showContext || showTasks || showResources || showBlockers {
-                showContext = false; showTasks = false; showResources = false; showBlockers = false
+            else if showContext || showTasks || showResources || showBlockers || showNotebook {
+                showContext = false; showTasks = false; showResources = false; showBlockers = false; showNotebook = false
             } else { back() }
         }
     }
@@ -1052,6 +1058,19 @@ private struct ThreadDetailView: View {
             viewState.update(draft, base: thread)
         })
     }
+    private func openReference(_ url: URL) {
+        // A Markdown link is untrusted. Never pass it to a local app, script
+        // or custom scheme handler. Reveal local paths for manual inspection.
+        if url.isFileURL, url.host?.isEmpty != false, url.path.hasPrefix("/"),
+           !url.path.hasPrefix("//"), FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else if NotionMarkdownPolicy.safeLink(url.absoluteString), NSWorkspace.shared.open(url) {
+            return
+        } else {
+            viewState.errorMessage = "Unavailable or unsafe link. Review its address or add a trusted location in Resume Workspace."
+        }
+    }
+
     private var resourceLinks: [URL] { MemoryResourceLinks.urls(in: draft.linkedResources) }
     private func perform(_ action: () throws -> Void) {
         viewState.errorMessage = nil

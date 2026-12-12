@@ -24,7 +24,7 @@ struct SettingsView: View {
                 .tabItem { Label("Attachments", systemImage: "paperclip") }.tag(SettingsNavigation.Page.attachments)
         }
         .formStyle(.grouped)
-        .frame(minWidth: 480, idealWidth: 500, minHeight: 400, idealHeight: 560)
+        .frame(minWidth: 480, idealWidth: 620, minHeight: 400, idealHeight: 560)
     }
 
     private var general: some View {

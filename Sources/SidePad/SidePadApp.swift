@@ -73,6 +73,11 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
                 controller.switchMode(to: .window, animated: false)
             }
         }
+        controller.store.documents.projectAvailable = { [weak threads = controller.threads] id in
+            guard let threads, !threads.isReadOnly, threads.threads.contains(where: { $0.id == id }) else { return false }
+            let file = threads.fileURL(for: id)
+            return (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
         controller.store.documents.start()
         controller.attachments.cleanupIfDue()
         monitor = EdgeTriggerMonitor(controller: controller)
@@ -172,7 +177,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         guard let controller else { return }
         if controller.store.selection == selection, case .web = selection {
             controller.webContent.select(selection, store: controller.store)
-        } else { controller.store.selection = selection }
+        } else { controller.store.navigate(to: selection, composing: controller.activeWindow.hasMarkedInput) }
         showWorkspace()
     }
 
@@ -189,7 +194,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
     @objc private func showSettings() {
         guard let controller else { return }
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 560),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "SidePad Settings"
             window.isReleasedWhenClosed = false

@@ -59,7 +59,7 @@ enum ProjectResumeProjection {
         if !thread.nextAction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return ProjectResumeStep(text: thread.nextAction)
         }
-        if let task = ThreadOverviewProjection.orderedTasks(threadID: thread.id, tasks: tasks).first(where: { !$0.isCompleted }) {
+        if let task = ThreadOverviewProjection.orderedTasks(threadID: thread.id, tasks: tasks).first(where: { !$0.isCompleted && $0.isAction }) {
             return ProjectResumeStep(text: task.title, taskID: task.id)
         }
         return ProjectResumeStep(text: "Set next step", isMissing: true)

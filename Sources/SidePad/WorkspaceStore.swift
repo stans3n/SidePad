@@ -234,11 +234,7 @@ final class WorkspaceStore: ObservableObject {
         hoverDelay = min(1.5, max(0, snapshot.hoverDelay))
         hideUntilExternalClick = snapshot.hideUntilExternalClick
         // Freeze the local interpretation of legacy instants on first load.
-        tasks = snapshot.tasks.map { original in
-            var item = original
-            if item.planDay == nil { item.planDay = original.scheduled }
-            return item
-        }
+        tasks = Self.withPlanDays(snapshot.tasks)
         websites = snapshot.websites.filter { $0.id != WebItem.chatGPTID }
         railWidthPreference = snapshot.railWidthPreference
         showCompletedToday = snapshot.showCompletedToday
@@ -251,8 +247,24 @@ final class WorkspaceStore: ObservableObject {
         } else {
             selection = snapshot.defaultPage == .today ? .today : restored
         }
-        if tasks != snapshot.tasks, let persistedData, defaults.data(forKey: Self.scheduleBackup) == nil {
-            defaults.set(persistedData, forKey: Self.scheduleBackup)
+        if tasks != snapshot.tasks, let original = persistedData, defaults.data(forKey: Self.key) == original {
+            if defaults.data(forKey: Self.scheduleBackup) == nil {
+                defaults.set(original, forKey: Self.scheduleBackup)
+            }
+            // Add just the missing field to the raw JSON so unrecognized keys
+            // and last selection survive an upgrade even when launch uses Today.
+            if var root = try? JSONSerialization.jsonObject(with: original) as? [String: Any],
+               var rawTasks = root["tasks"] as? [[String: Any]], rawTasks.count == tasks.count {
+                for i in rawTasks.indices {
+                    if let day = tasks[i].planDay { rawTasks[i]["planDay"] = day.id }
+                }
+                root["tasks"] = rawTasks
+                if let data = try? JSONSerialization.data(withJSONObject: root),
+                   let check = try? JSONDecoder().decode(WorkspaceSnapshot.self, from: data), check.tasks == tasks {
+                    defaults.set(data, forKey: Self.key)
+                    persistedData = data
+                }
+            }
         }
         for event in [NSNotification.Name.NSSystemTimeZoneDidChange, .NSCalendarDayChanged,
                       .NSSystemClockDidChange, NSApplication.didBecomeActiveNotification] {
@@ -262,12 +274,30 @@ final class WorkspaceStore: ObservableObject {
         scheduleDayChange()
     }
 
+    static func withPlanDays(_ records: [TaskItem]) -> [TaskItem] {
+        records.map { original in
+            var item = original
+            if item.planDay == nil { item.planDay = original.scheduled }
+            return item
+        }
+    }
+
     static let scheduleBackup = "SidePad.workspace.v4.before-plan-days-v1"
 
     private func monitor(_ event: Notification.Name, on center: NotificationCenter) {
         center.publisher(for: event).receive(on: RunLoop.main).sink { [weak self] _ in
             self?.refreshClock()
         }.store(in: &lifecycle)
+    }
+
+    /// Explicit navigation to Today clears the date picker. Reattachment and
+    /// window reveal intentionally leave the selected day and editor alone.
+    @discardableResult
+    func navigate(to target: WorkspaceSelection, composing: Bool) -> Bool {
+        guard !composing, documents.flushAll() else { return false }
+        if target == .today { selectedDay = nil }
+        if selection != target { selection = target }
+        return true
     }
 
     func refreshClock(now: Date = Date(), zone: TimeZone = .current) {

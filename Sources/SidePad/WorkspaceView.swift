@@ -323,6 +323,7 @@ struct WorkspaceView: View {
         }
         .environment(\.workspaceMode, presentation.mode)
         .environmentObject(entries)
+        .environmentObject(threadsCoordinator)
         .onChange(of: popoverWebID) { _, id in actionMenuInteraction(id != nil) }
         .sheet(isPresented: $showTaskSheet) { AddTaskView(store: store) }
         .sheet(isPresented: $showWebsiteSheet) { AddWebsiteView(store: store) }
@@ -344,33 +345,30 @@ struct WorkspaceView: View {
         moveRegion
             .accessibilityLabel("Drag SidePad window")
             .overlay {
-                HStack(spacing: PadStyle.rowInset) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.selection == .today ? "Today" : store.selection == .tasks ? "Tasks" : store.activeWebsiteTitle)
+                if store.selection == .today {
+                    PlanHeader(store: store).padding(.horizontal, 10)
+                } else {
+                    HStack(spacing: PadStyle.rowInset) {
+                        Text(store.selection == .tasks ? "Tasks" : store.activeWebsiteTitle)
                             .font(PadStyle.title).lineLimit(1).truncationMode(.middle)
-                            .accessibilityAddTraits(.isHeader)
-                        if store.selection == .today {
-                            Text(store.currentDay, format: .dateTime.weekday(.wide).month(.abbreviated).day())
-                                .font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityAddTraits(.isHeader).allowsHitTesting(false)
+                        Spacer(minLength: 0)
+                        if case let .web(id) = store.selection, let item = store.webItem(id: id) {
+                            Button { showCurrentWebsiteControls(for: item, fromHeader: true) } label: {
+                                Image(systemName: "ellipsis").padIcon("Website controls")
+                            }
+                            .buttonStyle(PadRowStyle())
+                            .popover(isPresented: Binding(get: { popoverFromHeader && popoverWebID == id },
+                                                          set: { if !$0 { popoverWebID = nil } }),
+                                     arrowEdge: .top) { websitePopover(item) }
+                        } else {
+                            let count = store.tasks.lazy.filter { !$0.isCompleted && $0.isAction }.count
+                            Text(count == 0 ? "All done" : "\(count) remaining")
+                                .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
+                                .lineLimit(1).fixedSize().allowsHitTesting(false)
                         }
-                    }.allowsHitTesting(false)
-                    Spacer(minLength: 0)
-                    if case let .web(id) = store.selection, let item = store.webItem(id: id) {
-                        Button { showCurrentWebsiteControls(for: item, fromHeader: true) } label: {
-                            Image(systemName: "ellipsis").padIcon("Website controls")
-                        }
-                        .buttonStyle(PadRowStyle())
-                        .popover(isPresented: Binding(get: { popoverFromHeader && popoverWebID == id },
-                                                      set: { if !$0 { popoverWebID = nil } }),
-                                 arrowEdge: .top) { websitePopover(item) }
-                    } else {
-                        let count = store.selection == .today ? store.todayTasks.count : store.tasks.lazy.filter { !$0.isCompleted }.count
-                        Text(count == 0 ? "All done" : "\(count) remaining")
-                            .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
-                            .lineLimit(1).fixedSize().allowsHitTesting(false)
-                    }
+                    }.padding(.horizontal, PadStyle.gutter)
                 }
-                .padding(.horizontal, PadStyle.gutter)
             }
             .frame(height: store.selection == .today ? HeaderMetrics.todayHeight : HeaderMetrics.regularHeight)
     }
@@ -491,8 +489,7 @@ struct WorkspaceView: View {
     }
 
     private func select(_ selection: WorkspaceSelection) {
-        guard selection != store.selection else { return }
-        store.selection = selection
+        store.navigate(to: selection, composing: NSApp.keyWindow?.hasMarkedInput == true)
     }
 
     private var selectionMark: some View {
@@ -557,11 +554,17 @@ struct WorkspaceView: View {
 /// Session-only text belongs to the panel, independent of the current page.
 @MainActor
 final class TaskEntryDrafts: ObservableObject {
-    @Published var today = ""
+    var today: String {
+        get { planned[PlanDay()] ?? "" }
+        set { planned[PlanDay()] = newValue.isEmpty ? nil : newValue }
+    }
     @Published var inbox = ""
+    @Published var inboxKind = CaptureKind.task
+    @Published var planned: [PlanDay: String] = [:]
 
     func commit(toToday: Bool, in store: WorkspaceStore) {
-        guard store.addTask(toToday ? today : inbox, toToday: toToday) else { return }
+        guard store.capture(toToday ? today : inbox, kind: toToday ? .task : inboxKind,
+                            day: toToday ? store.today : nil) else { return }
         if toToday { today = "" } else { inbox = "" }
     }
 }
@@ -574,17 +577,62 @@ private struct TaskEntryView: View {
     @FocusState private var focused: Bool
     @State private var hovered = false
 
+    var day: PlanDay? = nil
+
+    private var input: Binding<String> {
+        if toToday {
+            let key = day ?? store.today
+            return Binding(get: { entries.planned[key] ?? "" }, set: { value in
+                entries.planned[key] = value.isEmpty ? nil : value
+                store.draftingDay = value.isEmpty ? nil : key
+            })
+        }
+        return $entries.inbox
+    }
+
+    private func submit() {
+        if toToday {
+            let key = day ?? store.today
+            if store.capture(input.wrappedValue, kind: .task, day: key) {
+                entries.planned[key] = nil
+                store.draftingDay = nil
+            }
+        } else { entries.commit(toToday: false, in: store) }
+        focused = true
+    }
+
     var body: some View {
         HStack(spacing: TaskLayout.checkboxSpacing) {
-            Image(systemName: "plus").foregroundStyle(focused ? Color.accentColor : Color.secondary)
-                .frame(width: TaskLayout.iconColumnWidth, height: PadStyle.controlHeight)
-                .accessibilityHidden(true)
-            TextField(title, text: toToday ? $entries.today : $entries.inbox)
-                .textFieldStyle(.plain).focused($focused)
-                .onSubmit { entries.commit(toToday: toToday, in: store); focused = true }
+            if toToday {
+                Image(systemName: "plus").foregroundStyle(focused ? Color.accentColor : Color.secondary)
+                    .frame(width: TaskLayout.iconColumnWidth, height: PadStyle.controlHeight)
+                    .accessibilityHidden(true)
+            } else {
+                Menu {
+                    Picker("Capture as", selection: $entries.inboxKind) {
+                        ForEach(CaptureKind.allCases, id: \.self) { kind in
+                            Label(kind.rawValue, systemImage: kind.icon).tag(kind)
+                        }
+                    }
+                } label: {
+                    Image(systemName: entries.inboxKind == .task ? "plus.circle" : entries.inboxKind.icon)
+                        .frame(width: 30, height: PadStyle.controlHeight)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Capture as \(entries.inboxKind.rawValue)")
+                .help("Choose task, note, idea, link or unsorted text")
+            }
+            let prompt = toToday || entries.inboxKind == .task ? title : "Add \(entries.inboxKind.rawValue.lowercased()) to Inbox"
+            TextField(prompt, text: input, axis: .vertical)
+                .lineLimit(1...5).textFieldStyle(.plain).focused($focused)
+                .onSubmit(submit)
                 .onExitCommand { focused = false }
-                .accessibilityLabel(title).help("Press Return to add a task")
+                .accessibilityLabel(prompt).help("Return to add · Shift-Return for a new line")
                 .padding(.trailing, PadStyle.rowInset)
+            if !input.wrappedValue.isEmpty {
+                Button(action: submit) { Image(systemName: "arrow.up.circle.fill").padIcon("Save item") }
+                    .buttonStyle(PadRowStyle()).foregroundStyle(Color.accentColor)
+            }
         }
         .background(hovered ? PadStyle.hover : Color.clear, in: PadStyle.shape)
         .overlay {
@@ -637,25 +685,34 @@ struct TaskRow: View {
     var addSubtask: (() -> Void)? = nil
     var editDetails: (() -> Void)? = nil
     var openHistory: (() -> Void)? = nil
+    @EnvironmentObject private var coordinator: ThreadsCoordinator
+    @State private var scheduling = false
+    @State private var filing = false
     @State private var editing = false
     @State private var title = ""
     @FocusState private var titleFocused: Bool
 
     var body: some View {
         HStack(spacing: TaskLayout.checkboxSpacing) {
-            Button { store.toggleCompleted(task.id) } label: {
-                Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 17))
-                    .foregroundStyle(task.isCompleted ? Color.secondary : Color.accentColor)
-                    .frame(width: TaskLayout.iconColumnWidth, height: 36)
-                    .contentShape(Rectangle())
+            if task.isAction {
+                Button { store.toggleCompleted(task.id) } label: {
+                    Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 17))
+                        .foregroundStyle(task.isCompleted ? Color.secondary : Color.accentColor)
+                        .frame(width: TaskLayout.iconColumnWidth, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PadRowStyle())
+                .accessibilityLabel(task.isCompleted ? "Reopen \(task.title)" : "Complete \(task.title)")
+                .accessibilityValue(task.isCompleted ? "Completed" : "Open")
+            } else {
+                Image(systemName: task.kind?.icon ?? "note.text")
+                    .foregroundStyle(.secondary).frame(width: TaskLayout.iconColumnWidth, height: PadStyle.controlHeight)
+                    .accessibilityLabel(task.kind?.rawValue ?? "Note")
             }
-            .buttonStyle(PadRowStyle())
-            .accessibilityLabel(task.isCompleted ? "Reopen \(task.title)" : "Complete \(task.title)")
-            .accessibilityValue(task.isCompleted ? "Completed" : "Open")
             if editing {
-                TextField("Task title", text: $title)
-                    .textFieldStyle(.plain)
+                TextField(task.isAction ? "Task title" : "Text", text: $title, axis: .vertical)
+                    .lineLimit(1...8).textFieldStyle(.plain)
                     .focused($titleFocused).padding(6).padField(focused: titleFocused)
                     .onSubmit { finishEditing() }
                     .onExitCommand { editing = false; titleFocused = false }
@@ -666,7 +723,7 @@ struct TaskRow: View {
                     titleView
                 } else {
                     titleView.overlay {
-                        TaskDragSurface(id: task.id, title: task.title,
+                        TaskDragSurface(title: task.title,
                             clicked: activateTitle,
                             dragBegan: { store.draggedTaskID = task.id },
                             dragEnded: {
@@ -686,26 +743,56 @@ struct TaskRow: View {
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .help("Task actions")
+            .help(task.isAction ? "Task actions" : "Item actions")
             .accessibilityLabel("Actions for \(task.title)")
         }
         .padding(.vertical, TaskLayout.rowPadding)
         .contextMenu { taskActions }
+        .sheet(isPresented: $scheduling) { ItemScheduleSheet(store: store, task: task) }
+        .sheet(isPresented: $filing) { FileCaptureSheet(task: task, coordinator: coordinator) }
     }
 
     @ViewBuilder private var taskActions: some View {
-        Button("Edit Title") { beginEditing() }
+        Button(task.isAction ? "Edit Title" : "Edit Text") { beginEditing() }
         if let openHistory { Button("View Progress…", action: openHistory) }
-        if let addSubtask { Button("Add Subtask…", action: addSubtask) }
-        if let editDetails { Button("Task Details…", action: editDetails) }
+        if task.isAction, let addSubtask { Button("Add Subtask…", action: addSubtask) }
+        if task.isAction, let editDetails { Button("Task Details…", action: editDetails) }
         Divider()
         Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
+        Button("Schedule…") { scheduling = true }
+        if !task.isCompleted {
+            if task.scheduled != store.today.adding(1) {
+                Button("Move to Tomorrow") { store.schedule(task.id, on: store.today.adding(1)) }
+            }
+            if let date = task.scheduled, date > store.today {
+                Button("Carry to Next Day") { store.schedule(task.id, on: date.adding(1)) }
+            }
+            if task.scheduled != nil || task.filed == true {
+                Button("Return to Inbox") { store.schedule(task.id, on: nil) }
+            }
+            if task.threadID == nil {
+                Button("File in Project…") { filing = true }
+                if task.filed != true {
+                    Button("Keep as Note") { changeKind(.note, retain: true) }
+                }
+            }
+            Menu("Convert to") {
+                ForEach(CaptureKind.allCases, id: \.self) { kind in
+                    Button(kind.rawValue) { changeKind(kind) }
+                }
+            }
+        }
+        Divider()
         Button("Move Up") { store.moveTask(task.id, by: -1) }
         Button("Move Down") { store.moveTask(task.id, by: 1) }
         Divider()
-        Button("Delete Task", role: .destructive) { store.deleteTask(task.id) }
+        Button(task.isAction ? "Delete Task" : "Delete Item", role: .destructive) { store.deleteTask(task.id) }
     }
 
+    private func changeKind(_ kind: CaptureKind, retain: Bool = false) {
+        do { try store.classify(task.id, as: kind, retain: retain) }
+        catch { store.taskError = error.localizedDescription }
+    }
     private func beginEditing() { title = task.title; editing = true }
     private func activateTitle() {
         if let openHistory { openHistory() }
@@ -713,13 +800,18 @@ struct TaskRow: View {
     }
     private var titleView: some View {
         Button(action: activateTitle) {
-            Text(task.title)
-                .strikethrough(task.isCompleted)
-                .foregroundStyle(task.isCompleted ? .secondary : .primary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: 36)
-                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: task.title)
+                    .strikethrough(task.isCompleted)
+                    .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                    .lineLimit(task.isAction ? 2 : 5)
+                if store.selection != .today, let date = task.scheduled, date != store.today {
+                    Text(date.id).font(PadStyle.metadata).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PadRowStyle())
         .accessibilityLabel(openHistory == nil ? "Edit \(task.title)" : "Progress for \(task.title)")
@@ -748,18 +840,10 @@ private struct TaskDropTarget: ViewModifier {
                         .frame(height: 3).padding(.horizontal, 8)
                 }
             }
-            .onDrop(of: [UTType.plainText], isTargeted: $targeted) { providers in
-                guard let provider = providers.first else { return false }
-                _ = provider.loadObject(ofClass: NSString.self) { value, _ in
-                    guard let text = value as? String, let id = UUID(uuidString: text) else { return }
-                    DispatchQueue.main.async {
-                        withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
-                            store.placeTask(id, inToday: toToday, relativeTo: targetID)
-                            store.draggedTaskID = nil
-                            store.hoveredTaskSection = nil
-                            store.hoveredTaskID = nil
-                        }
-                    }
+            .onDrop(of: [TaskDragView.markerType], isTargeted: $targeted) { _ in
+                guard let id = store.draggedTaskID else { return false }
+                withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
+                    store.placeTask(id, inToday: toToday, relativeTo: targetID)
                 }
                 return true
             }
@@ -802,7 +886,7 @@ private struct TaskSection: View {
                     Text(title).font(PadStyle.heading).accessibilityAddTraits(.isHeader)
                     Text("\(tasks.count)").font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
                     Spacer()
-                    if dropToToday == nil, !tasks.isEmpty {
+                    if dropToToday == nil, !tasks.isEmpty, tasks.allSatisfy(\.isCompleted) {
                         Button("Clear…") { confirmingClear = true }
                             .controlSize(.small).buttonStyle(.borderless)
                             .confirmationDialog("Clear \(tasks.count) completed tasks?", isPresented: $confirmingClear,
@@ -845,18 +929,10 @@ private struct TaskSection: View {
         .padding(.vertical, showHeader ? 8 : 3)
         .background(highlighted ? PadStyle.selection : Color.clear, in: PadStyle.shape)
         .contentShape(Rectangle())
-        .onDrop(of: [UTType.plainText], isTargeted: $targeted) { providers in
-            guard let dropToToday, let provider = providers.first else { return false }
-            _ = provider.loadObject(ofClass: NSString.self) { value, _ in
-                guard let text = value as? String, let id = UUID(uuidString: text) else { return }
-                DispatchQueue.main.async {
-                    withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
-                        store.placeTask(id, inToday: dropToToday)
-                        store.draggedTaskID = nil
-                        store.hoveredTaskSection = nil
-                        store.hoveredTaskID = nil
-                    }
-                }
+        .onDrop(of: [TaskDragView.markerType], isTargeted: $targeted) { _ in
+            guard let dropToToday, let id = store.draggedTaskID else { return false }
+            withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
+                store.placeTask(id, inToday: dropToToday)
             }
             return true
         }
@@ -899,57 +975,54 @@ struct TodayView: View {
     let preferredHeight: (CGFloat) -> Void
     var openTaskHistory: ((UUID) -> Void)? = nil
     @State private var taskHeight: CGFloat = 0
-    @State private var navigationHeight: CGFloat = 0
 
     var body: some View {
+        let day = store.displayedDay
+        let library = store.documents
+        let doc = library.document(.day(day))
+        let current = day == store.today
         GeometryReader { viewport in
+            let gutter: CGFloat = viewport.size.width < 380 ? 10 : 22
             ScrollView {
-                VStack(alignment: .leading, spacing: TaskLayout.sectionSpacing) {
-                    TaskSection(title: "Today", tasks: store.todayPageTasks, store: store,
-                                showHeader: false, dropToToday: true, openTaskHistory: openTaskHistory)
-                        .background {
-                            GeometryReader { proxy in
-                                Color.clear
-                                    .onAppear { taskHeight = proxy.size.height }
-                                    .onChange(of: proxy.size.height) { _, height in taskHeight = height }
-                            }
+                VStack(alignment: .leading, spacing: PadStyle.rowInset) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        TaskSection(title: "Today", tasks: store.todayPageTasks, store: store,
+                                    showHeader: false, dropToToday: current ? true : nil, openTaskHistory: openTaskHistory)
+                        if !current {
+                            TaskEntryView(title: "Add to this day", toToday: true, store: store, day: day)
                         }
-                    Spacer(minLength: 0)
-                    VStack(alignment: .leading, spacing: TaskLayout.sectionSpacing) {
-                        Divider()
-                        Button { store.selection = .tasks } label: {
-                            HStack {
-                                Text("All Tasks")
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                            }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PadRowStyle())
-                        .foregroundStyle(.primary)
+                        PlanMoves(entries: store.tasks.flatMap { $0.moves ?? [] }.filter { $0.from == day })
                     }
                     .background {
                         GeometryReader { proxy in
-                            Color.clear
-                                .onAppear { navigationHeight = proxy.size.height }
-                                .onChange(of: proxy.size.height) { _, height in navigationHeight = height }
+                            Color.clear.onAppear { measure(proxy.size.height) }
+                                .onChange(of: proxy.size.height) { _, size in measure(size) }
                         }
                     }
+                    NotebookPane(library: library, doc: doc, title: "Notes") { focused in
+                        if focused { store.editingDay = day }
+                        else if store.editingDay == day { store.editingDay = nil }
+                    }.id(day)
+                    .frame(height: max(212, viewport.size.height - taskHeight - 76))
+                    Button { store.navigate(to: .tasks, composing: NSApp.keyWindow?.hasMarkedInput == true) } label: {
+                        HStack {
+                            Text("All Tasks")
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                        }
+                        .padding(.horizontal, 6).frame(minHeight: 34)
+                    }.buttonStyle(PadRowStyle()).foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: max(0, viewport.size.height - 18), alignment: .topLeading)
-                .padding(.horizontal, TaskLayout.todayInset)
-                .padding(.vertical, 9)
+                .frame(maxWidth: 920, alignment: .leading)
+                .padding(.horizontal, gutter).padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
             }
         }
-        .onChange(of: taskHeight) { _, _ in reportPreferredHeight() }
-        .onChange(of: navigationHeight) { _, _ in reportPreferredHeight() }
     }
 
-    private func reportPreferredHeight() {
-        guard taskHeight > 0, navigationHeight > 0 else { return }
-        preferredHeight(taskHeight + navigationHeight + 2 * TaskLayout.sectionSpacing + 18)
+    private func measure(_ height: CGFloat) {
+        taskHeight = height
+        preferredHeight(min(680, height + 324))
     }
 }
 
@@ -965,6 +1038,14 @@ struct TasksView: View {
                 TaskSection(title: "Inbox", tasks: store.inboxTasks, store: store, dropToToday: false,
                             openTaskHistory: openTaskHistory)
                 Divider()
+                if !store.otherPlans.isEmpty {
+                    TaskSection(title: "Other dates", tasks: store.otherPlans, store: store, openTaskHistory: openTaskHistory)
+                    Divider()
+                }
+                if !store.retainedNotes.isEmpty {
+                    TaskSection(title: "Notes", tasks: store.retainedNotes, store: store, openTaskHistory: openTaskHistory)
+                    Divider()
+                }
                 TaskSection(title: "Completed", tasks: store.completedTasks, store: store,
                             openTaskHistory: openTaskHistory)
             }
