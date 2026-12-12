@@ -54,7 +54,7 @@ struct AttachmentSettingsView: View {
                 Text("\(store.eligibleCleanupCount) expired copies")
                     .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
-            Text("Temporary copies stay local. Only bounded, redacted extracted text is sent to the selected AI provider when you submit. Images use local OCR text only.")
+            Text("SidePad keeps copies in the selected folder. When you submit, the provider receives filenames and bounded, redacted extracted text. Images use local OCR.")
                 .font(PadStyle.secondary).foregroundStyle(.secondary)
             if let message = localError ?? store.errorMessage {
                 Text(message).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled)

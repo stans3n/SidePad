@@ -60,7 +60,8 @@ final class ThreadStore: ObservableObject {
     /// Reload is explicit. A failed reload preserves the last valid model and blocks mutation.
     func reload() throws {
         do {
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try verifyLocation()
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             if let pending = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
                 .first(where: { $0.lastPathComponent.hasPrefix(Self.transactionPrefix) }) {
                 throw ThreadStoreError.recoveryRequired(pending.path)
@@ -324,7 +325,14 @@ final class ThreadStore: ObservableObject {
         return destination
     }
 
+    private func verifyLocation() throws {
+        guard !LocalPrivacy.appearsSynced(directory) else {
+            throw ThreadStoreError.readOnly("The Threads folder appears to be in cloud storage. Restore it to local Application Support before reloading.")
+        }
+    }
+
     private func readSnapshot() throws -> [URL: Data] {
+        try verifyLocation()
         let urls = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         var result: [URL: Data] = [:]
         for url in urls where url.pathExtension.lowercased() == "md" {
@@ -335,7 +343,9 @@ final class ThreadStore: ObservableObject {
             guard (properties.fileSize ?? 0) <= 5 * 1_024 * 1_024 else {
                 throw ThreadStoreError.invalidFile("\(url.lastPathComponent): prototype Thread size limit is 5 MiB.")
             }
-            result[url.standardizedFileURL] = try Data(contentsOf: url)
+            // Foundation can resolve /private/tmp to /tmp only after the
+            // directory exists. Use the same root as fileURL(for:) throughout.
+            result[directory.appendingPathComponent(url.lastPathComponent)] = try Data(contentsOf: url)
         }
         return result
     }

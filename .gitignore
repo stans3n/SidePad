@@ -47,6 +47,8 @@ local.SidePad*.plist
 /Favicons/
 Threads Demo Data/
 Threads V2 Demo Data/
+Demo Workspace-v1/
+/Workspace-v1/
 .notion-sync/
 .schema-backups/
 .history-recovery/

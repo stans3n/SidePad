@@ -342,6 +342,7 @@ final class AttachmentStore: ObservableObject {
     }
 
     private func prepareStateDirectory() throws {
+        guard !LocalPrivacy.appearsSynced(directory) else { throw NotebookError.unsafe }
         try requireNoUserSymlinks(directory)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try requireDirectory(directory)
