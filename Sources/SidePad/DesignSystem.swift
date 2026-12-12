@@ -139,10 +139,10 @@ struct PadNotice: View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(PadStyle.error)
                 .accessibilityHidden(true)
-            Text(message).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(displayMessage(message)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let dismiss {
-                Button(action: dismiss) { Image(systemName: "xmark").padIcon("Dismiss error") }
+                Button(action: dismiss) { Image(systemName: "xmark").padIcon(tr("Dismiss error")) }
                     .buttonStyle(PadRowStyle())
             }
         }

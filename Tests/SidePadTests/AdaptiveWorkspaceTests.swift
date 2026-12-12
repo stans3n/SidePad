@@ -123,12 +123,19 @@ struct AdaptiveWorkspaceTests {
     @Test func paintResizeSettingsAndSleepDoNotStartRequests() async throws {
         try await fixture { c, count in
             let web = c.webContent
+            // URL fetches suspend even for an injected transport. Wait for both
+            // the document and fallback attempt before testing idle behavior.
+            @MainActor func waitForRequests(_ expected: Int) async throws {
+                let deadline = ContinuousClock.now + .seconds(5)
+                while count() < expected && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+                try #require(count() == expected)
+            }
             try #require(c.store.addWebsite(name: "Atlas", urlText: "https://atlas.example.org") == nil)
             let site = try #require(c.store.websites.first)
             c.store.setAutoSleep(site.id, enabled: true)
             try await settle(c)
+            try await waitForRequests(2)
             let initial = count()
-            try #require(initial == 2)
             let view = try #require(web.webView)
             c.settings.show()
             try await settle(c)
@@ -152,15 +159,91 @@ struct AdaptiveWorkspaceTests {
             #expect(count() == initial && web.activeID == nil)
             c.store.selection = .web(site.id)
             try await settle(c)
-            #expect(web.webView !== view && count() == initial + 2)
+            try await waitForRequests(initial + 2)
+            #expect(web.webView !== view)
             web.reload()
             try await settle(c)
-            #expect(count() == initial + 4)
+            try await waitForRequests(initial + 4)
             web.sleep(site.id)
             try #require(c.store.updateWebsite(site.id, name: "Maps", urlText: "https://maps.example.net") == nil)
             web.updateSite(c.store.websites[0], selected: true)
             #expect(!web.isActive(site.id) && web.webView == nil && count() == initial + 4)
             #expect(web.lastURL(for: site).host == "maps.example.net")
+        }
+    }
+
+    @Test func captureColumnsAndNativePopupHitArea() async throws {
+        try await fixture { c, _ in
+            c.store.selection = .tasks
+            let root = c.workspaceRoot
+            for width in [900, 540, 1280] {
+                c.window.setFrame(.init(x: 0, y: 0, width: width, height: 720), display: true)
+                if width == 540 {
+                    #expect(c.store.capture("Today", kind: .task, day: c.store.today))
+                    #expect(c.store.capture("Inbox", kind: .idea))
+                    #expect(c.store.capture("Other day", kind: .task, day: c.store.today.adding(1)))
+                    #expect(c.store.capture("Note", kind: .note))
+                    try c.store.classify(try #require(c.store.tasks.last?.id), as: .note, retain: true)
+                }
+                try await settle(c)
+                let fields = views(NSTextField.self, in: root).filter {
+                    [tr("Add to Today"), tr("Add to Inbox")].contains($0.placeholderString ?? "")
+                }
+                try #require(fields.count == 2)
+                let popup = try #require(views(CaptureTypePicker.Popup.self, in: root).first)
+                #expect(popup.bounds.size == NSSize(width: 36, height: 36))
+                for corner in [NSPoint(x: 1, y: 1), NSPoint(x: 35, y: 35)] {
+                    let hit = popup.hitTest(popup.convert(corner, to: popup.superview))
+                    #expect(hit === popup || hit?.isDescendant(of: popup) == true)
+                }
+                let center = popup.convert(popup.bounds, to: nil).midX
+                for field in fields {
+                    // NSTextField includes its native alignment insets in its frame.
+                    let rect = field.alignmentRect(forFrame: field.frame)
+                    let origin = try #require(field.superview?.convert(rect, to: nil).minX)
+                    #expect(abs(origin - center - 22) <= 1)
+                }
+                let rows = views(TaskDragView.self, in: root)
+                #expect(rows.count == (width == 900 ? 0 : 4))
+                for row in rows {
+                    #expect(abs(row.convert(row.bounds, to: nil).minX - center - 22) <= 1)
+                }
+            }
+        }
+    }
+
+    @Test func keyboardEntryKeepsShiftReturnAndSubmitsTheChosenKind() async throws {
+        try await fixture { c, _ in
+            c.store.selection = .tasks
+            try await settle(c)
+            let popup = try #require(views(CaptureTypePicker.Popup.self, in: c.workspaceRoot).first)
+            let field = try #require(views(NSTextField.self, in: c.workspaceRoot).first {
+                $0.placeholderString == tr("Add to Inbox")
+            })
+            let w = c.window
+            try #require(w.makeFirstResponder(popup))
+            #expect(popup.itemTitles == CaptureKind.allCases.map { tr($0.rawValue) })
+            popup.selectItem(at: try #require(CaptureKind.allCases.firstIndex(of: .idea)))
+            try #require(popup.sendAction(popup.action, to: popup.target))
+            try await settle(c)
+            try #require(w.makeFirstResponder(field))
+            let input = try #require(w.firstResponder as? NSTextView)
+            @MainActor func pressReturn(_ flags: NSEvent.ModifierFlags) throws {
+                let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                    characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+                // Deliver only to this fixture, even when another suite owns the key window.
+                w.sendEvent(event)
+            }
+            input.insertText("First", replacementRange: input.selectedRange())
+            try pressReturn(.shift)
+            #expect(c.store.tasks.isEmpty && input.string == "First\n")
+            input.insertText("第二行", replacementRange: input.selectedRange())
+            try pressReturn([])
+            try await settle(c)
+            let item = try #require(c.store.tasks.first)
+            #expect(item.title == "First\n第二行" && item.kind == .idea)
+            #expect(c.store.tasks.count == 1 && field.stringValue.isEmpty)
         }
     }
 }

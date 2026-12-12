@@ -131,6 +131,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.isMovable = false
         panel.animationBehavior = .none
         settings.owner = self
+        Publishers.CombineLatest4(self.store.$selection, self.store.$websites, settings.$isOpen, presentation.$mode)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateTitles() }
+            .store(in: &subscriptions)
+        updateTitles()
         let host = FirstMouseHostingView(rootView: WorkspaceView(presentation: presentation, settingsPresenter: settings,
             store: self.store, webContent: webContent,
             threads: self.threads, aiSettings: self.aiSettings, threadsCoordinator: threadsCoordinator,
@@ -144,7 +149,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             resize: { [weak self] in self?.resize(to: $0) },
             endResize: { [weak self] in self?.endResize(at: $0) },
             preferredTodayHeight: { [weak self] in self?.setTodayPreferredHeight($0) },
-            actionMenuInteraction: { [weak self] in self?.setActionMenuPresented($0) }))
+            actionMenuInteraction: { [weak self] in self?.setActionMenuPresented($0) })
+            .environment(\.workspaceFieldEditor, { [weak self] in self?.activeWindow.firstResponder as? NSTextView }))
         host.sizingOptions = []
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
@@ -278,6 +284,19 @@ final class PanelController: NSObject, NSWindowDelegate {
             if launchApplication { presentation.select(.edge) }
             if !effectiveAutoHide { show(on: activeScreen, animated: false) }
         }
+    }
+
+    func updateTitles() {
+        let name: String
+        switch store.selection {
+        case .today: name = tr("Today")
+        case .tasks: name = tr("Tasks")
+        case .threads: name = tr("Threads")
+        case .web: name = store.activeWebsiteTitle
+        }
+        panel.title = tr("SidePad — {0}", name)
+        window.title = !isEdge && settings.isOpen ? tr("SidePad — Settings") : panel.title
+        settings.window?.title = tr("SidePad Settings")
     }
 
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { workspaceWindow.undo }

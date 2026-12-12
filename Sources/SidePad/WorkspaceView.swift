@@ -115,6 +115,8 @@ struct RailActionMenu: NSViewRepresentable {
 
     func makeNSView(context: Context) -> RailActionButton { RailActionButton() }
     func updateNSView(_ view: RailActionButton, context: Context) {
+        view.toolTip = tr("Add Task or Website")
+        view.setAccessibilityLabel(tr("Add Task or Website"))
         view.interaction = interaction
         view.addTask = addTask
         view.addWebsite = addWebsite
@@ -130,11 +132,11 @@ final class RailActionButton: NSButton {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         isBordered = false
-        image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Add Task or Website")?
+        image = NSImage(systemSymbolName: "plus", accessibilityDescription: tr("Add Task or Website"))?
             .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
         imagePosition = .imageOnly
-        setAccessibilityLabel("Add Task or Website")
-        toolTip = "Add Task or Website"
+        setAccessibilityLabel(tr("Add Task or Website"))
+        toolTip = tr("Add Task or Website")
         target = self
         action = #selector(openMenu)
     }
@@ -143,8 +145,8 @@ final class RailActionButton: NSButton {
 
     @objc private func openMenu() {
         let menu = NSMenu()
-        let task = menu.addItem(withTitle: "Add Task…", action: #selector(selectTask), keyEquivalent: "")
-        let website = menu.addItem(withTitle: "Add Website…", action: #selector(selectWebsite), keyEquivalent: "")
+        let task = menu.addItem(withTitle: tr("Add Task…"), action: #selector(selectTask), keyEquivalent: "")
+        let website = menu.addItem(withTitle: tr("Add Website…"), action: #selector(selectWebsite), keyEquivalent: "")
         task.target = self
         website.target = self
         interaction?(true)
@@ -219,7 +221,7 @@ struct WorkspaceView: View {
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .bottom) {
             if presentation.waitingForInput {
-                Text("Finish composing text to switch modes.")
+                Text(tr("Finish composing text to switch modes."))
                     .font(PadStyle.secondary).padding(PadStyle.rowInset)
                     .background(PadStyle.field, in: PadStyle.shape)
                     .padding(PadStyle.rowInset).allowsHitTesting(false)
@@ -236,6 +238,7 @@ struct WorkspaceView: View {
             ProgressMemorySheet(target: target, workspace: store, threads: threads,
                                 coordinator: threadsCoordinator, viewState: threadsViewState)
         }
+        .environment(\.locale, Localization.shared.locale)
         .onChange(of: store.selection) { _, selection in
             if case let .web(id) = selection, id == popoverWebID { return }
             popoverWebID = nil
@@ -257,7 +260,7 @@ struct WorkspaceView: View {
             if isEdge && store.placement != .floating && store.selection.presentation != .today {
                 InteractionRegion(kind: .resize, began: beginResize, changed: resize, ended: endResize)
                     .frame(height: 8)
-                    .help("Drag to resize the workspace")
+                    .help(tr("Drag to resize the workspace"))
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -274,19 +277,19 @@ struct WorkspaceView: View {
 
     private var header: some View {
         moveRegion
-            .accessibilityLabel("Drag SidePad window")
+            .accessibilityLabel(tr("Drag SidePad window"))
             .overlay {
                 if store.selection == .today {
                     PlanHeader(store: store).padding(.horizontal, 10)
                 } else {
                     HStack(spacing: PadStyle.rowInset) {
-                        Text(store.selection == .tasks ? "Tasks" : store.activeWebsiteTitle)
+                        Text(store.selection == .tasks ? tr("Tasks") : store.activeWebsiteTitle)
                             .font(PadStyle.title).lineLimit(1).truncationMode(.middle)
                             .accessibilityAddTraits(.isHeader).allowsHitTesting(false)
                         Spacer(minLength: 0)
                         if case let .web(id) = store.selection, let item = store.webItem(id: id) {
                             Button { showCurrentWebsiteControls(for: item, fromHeader: true) } label: {
-                                Image(systemName: "ellipsis").padIcon("Website controls")
+                                Image(systemName: "ellipsis").padIcon(tr("Website controls"))
                             }
                             .buttonStyle(PadRowStyle())
                             .popover(isPresented: Binding(get: { popoverFromHeader && popoverWebID == id },
@@ -294,11 +297,13 @@ struct WorkspaceView: View {
                                      arrowEdge: .top) { websitePopover(item) }
                         } else {
                             let count = store.tasks.lazy.filter { !$0.isCompleted && $0.isAction }.count
-                            Text(count == 0 ? "All done" : "\(count) remaining")
+                            Text(count == 0 ? tr("All done") : tr("{0} remaining", count))
                                 .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
                                 .lineLimit(1).fixedSize().allowsHitTesting(false)
                         }
-                    }.padding(.horizontal, PadStyle.gutter)
+                    }
+                    .frame(maxWidth: store.selection == .tasks ? TaskLayout.readable : .infinity)
+                    .padding(.horizontal, isEdge ? 10 : 22)
                 }
             }
             .frame(height: store.selection == .today ? HeaderMetrics.todayHeight : HeaderMetrics.regularHeight)
@@ -308,7 +313,7 @@ struct WorkspaceView: View {
         InteractionRegion(kind: .resizeWidth, began: beginResize, changed: resize, ended: endResize)
             .frame(width: 9, height: 42)
             .padding(.bottom, 8)
-            .help("Drag to resize Today width")
+            .help(tr("Drag to resize Today width"))
     }
 
     private var floatingResizeHandle: some View {
@@ -340,8 +345,8 @@ struct WorkspaceView: View {
     private func sidebar(for available: CGFloat) -> some View {
         let width = DesktopLayout.sidebarWidth(available, preferred: presentation.sidebarExpanded)
         let full = width == DesktopLayout.expanded
-        let attach = store.side == .left ? "Attach to Left Edge" : "Attach to Right Edge"
-        let toggle = full ? "Collapse Sidebar" : "Expand Sidebar"
+        let attach = store.side == .left ? tr("Dock to Left") : tr("Dock to Right")
+        let toggle = full ? tr("Collapse Sidebar") : tr("Expand Sidebar")
         return VStack(spacing: 3) {
             HStack(spacing: 0) {
                 if full { Spacer() }
@@ -355,13 +360,13 @@ struct WorkspaceView: View {
             .frame(height: full ? 50 : 38)
             .padding(.top, full ? 0 : 34)
             .background(moveRegion)
-            sidebarButton("checkmark.circle", "Today", full, selected: !covered && store.selection == .today) { select(.today) }
-            sidebarButton("list.bullet", "Tasks", full, selected: !covered && store.selection == .tasks) { select(.tasks) }
-            sidebarButton("point.3.connected.trianglepath.dotted", "Threads", full, selected: !covered && store.selection == .threads) {
+            sidebarButton("checkmark.circle", tr("Today"), full, selected: !covered && store.selection == .today) { select(.today) }
+            sidebarButton("list.bullet", tr("Tasks"), full, selected: !covered && store.selection == .tasks) { select(.tasks) }
+            sidebarButton("point.3.connected.trianglepath.dotted", tr("Threads"), full, selected: !covered && store.selection == .threads) {
                 select(.threads)
             }
             if full {
-                Text("Websites").font(PadStyle.metadata.weight(.semibold)).foregroundStyle(.secondary)
+                Text(tr("Websites")).font(PadStyle.metadata.weight(.semibold)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 12).padding(.top, 17).padding(.bottom, 3)
                     .accessibilityAddTraits(.isHeader)
@@ -372,14 +377,14 @@ struct WorkspaceView: View {
                 }
             }
             Menu {
-                Button("Add Task…") { if settingsPresenter.dismiss() { showTaskSheet = true } }
-                Button("Add Website…") { if settingsPresenter.dismiss() { showWebsiteSheet = true } }
-            } label: { sidebarLabel("plus", "Add", full) }
+                Button(tr("Add Task…")) { if settingsPresenter.dismiss() { showTaskSheet = true } }
+                Button(tr("Add Website…")) { if settingsPresenter.dismiss() { showWebsiteSheet = true } }
+            } label: { sidebarLabel("plus", tr("Add"), full) }
                 .menuStyle(.button).buttonStyle(PadRowStyle()).menuIndicator(.hidden)
-                .accessibilityLabel("Add Task or Website").help("Add Task or Website").disabled(store.isReadOnly)
+                .accessibilityLabel(tr("Add Task or Website")).help(tr("Add Task or Website")).disabled(store.isReadOnly)
             sidebarButton(store.side == .left ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled",
                           attach, full, action: changeMode)
-            sidebarButton("gearshape", "Settings", full, selected: covered, action: settings)
+            sidebarButton("gearshape", tr("Settings"), full, selected: covered, action: settings)
         }
         .padding(.horizontal, 10).padding(.bottom, 10)
         .frame(width: width)
@@ -411,14 +416,14 @@ struct WorkspaceView: View {
     }
 
     private func settings() {
-        NSApp.sendAction(Selector(("showSettings")), to: NSApp.delegate, from: nil)
+        NSApp.sendAction(#selector(SidePadApp.showSettings), to: NSApp.delegate, from: nil)
     }
 
     private func websiteButton(_ item: WebItem, width: CGFloat, named: Bool) -> some View {
         let selected = !covered && store.selection == .web(item.id)
         let sleeping = !webContent.isActive(item.id)
         let height = isEdge ? RailMetrics.itemHeight : PadStyle.controlHeight
-        let tooltip = item.name + (sleeping ? " — Sleeping; click to wake" : "")
+        let tooltip = item.name + (sleeping ? tr(" — Sleeping; click to wake") : "")
         return ZStack {
             HStack(spacing: 10) {
                 FaviconView(item: item)
@@ -458,23 +463,23 @@ struct WorkspaceView: View {
                     .frame(width: 12, height: 12)
                     .frame(width: hit, height: RailMetrics.itemHeight)
             }
-            .buttonStyle(PadRowStyle()).help("Hide panel").accessibilityLabel("Hide panel")
-            railButton("arrow.up.left.and.arrow.down.right", label: "Expand into Window", selected: false, action: changeMode)
+            .buttonStyle(PadRowStyle()).help(tr("Hide panel")).accessibilityLabel(tr("Hide panel"))
+            railButton("arrow.up.left.and.arrow.down.right", label: tr("Expand into Window"), selected: false, action: changeMode)
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
-            railButton("checkmark.circle", label: "Today", selected: !covered && store.selection == .today) { select(.today) }
-            railButton("list.bullet", label: "Tasks", selected: !covered && store.selection == .tasks) { select(.tasks) }
-            railButton("point.3.connected.trianglepath.dotted", label: "Threads", selected: !covered && store.selection == .threads) { select(.threads) }
+            railButton("checkmark.circle", label: tr("Today"), selected: !covered && store.selection == .today) { select(.today) }
+            railButton("list.bullet", label: tr("Tasks"), selected: !covered && store.selection == .tasks) { select(.tasks) }
+            railButton("point.3.connected.trianglepath.dotted", label: tr("Threads"), selected: !covered && store.selection == .threads) { select(.threads) }
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             ScrollView {
                 VStack(spacing: RailMetrics.itemSpacing) {
                     if store.placement != .floating {
                         railButton(store.autoHide ? "pin.slash" : "pin.fill",
-                                   label: store.autoHide ? "Pin panel" : "Turn on Auto Hide",
+                                   label: store.autoHide ? tr("Pin panel") : tr("Turn on Auto Hide"),
                                    selected: false) { store.autoHide.toggle() }
-                            .accessibilityValue(store.autoHide ? "Auto Hide" : "Pinned")
+                            .accessibilityValue(store.autoHide ? tr("Auto Hide") : tr("Pinned"))
                     }
                     ForEach(store.webItems) { item in websiteButton(item, width: hit, named: false) }
-                    railButton("gearshape", label: "Settings", selected: false, action: settings)
+                    railButton("gearshape", label: tr("Settings"), selected: false, action: settings)
                 }
             }
             RailActionMenu(width: hit, interaction: actionMenuInteraction,
@@ -592,17 +597,24 @@ struct CaptureTypePicker: NSViewRepresentable {
         }
     }
 
-    func makeNSView(context: Context) -> Popup {
-        let button = Popup(frame: .zero, pullsDown: false)
+    func makeNSView(context: Context) -> NSView {
+        // NSControl alignment insets extend a popup beyond SwiftUI's frame.
+        // The plain container keeps the native hit rectangle exactly 36 × 36.
+        let cell = NSView()
+        let button = Popup(frame: cell.bounds, pullsDown: false)
+        button.autoresizingMask = [.width, .height]
+        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+        cell.addSubview(button)
         button.isBordered = false
         button.isTransparent = true
         button.target = button
         button.action = #selector(Popup.picked)
-        return button
+        return cell
     }
 
-    func updateNSView(_ button: Popup, context: Context) {
-        let titles = CaptureKind.allCases.map(\.rawValue)
+    func updateNSView(_ container: NSView, context: Context) {
+        guard let button = container.subviews.first as? Popup else { return }
+        let titles = CaptureKind.allCases.map { tr($0.rawValue) }
         if button.itemTitles != titles {
             button.removeAllItems()
             button.addItems(withTitles: titles)
@@ -612,9 +624,9 @@ struct CaptureTypePicker: NSViewRepresentable {
         }
         button.selectItem(at: CaptureKind.allCases.firstIndex(of: kind)!)
         button.choose = { kind = $0 }
-        button.setAccessibilityLabel("Capture as")
-        button.setAccessibilityValue(kind.rawValue)
-        button.toolTip = "Choose task, note, idea, link or unsorted text"
+        button.setAccessibilityLabel(tr("Capture as"))
+        button.setAccessibilityValue(tr(kind.rawValue))
+        button.toolTip = tr("Choose task, note, idea, link or unsorted text")
     }
 }
 
@@ -623,6 +635,7 @@ private struct TaskEntryView: View {
     let toToday: Bool
     @ObservedObject var store: WorkspaceStore
     @EnvironmentObject private var entries: TaskEntryDrafts
+    @Environment(\.workspaceFieldEditor) private var fieldEditor
     @FocusState private var focused: Bool
     @State private var hovered = false
 
@@ -663,15 +676,22 @@ private struct TaskEntryView: View {
                 }
             }
             .frame(width: TaskLayout.iconColumnWidth, height: PadStyle.controlHeight)
-            let prompt = toToday || entries.inboxKind == .task ? title : "Add \(entries.inboxKind.rawValue.lowercased()) to Inbox"
+            let prompt = toToday || entries.inboxKind == .task ? title : tr("Add {0} to Inbox", tr(entries.inboxKind.rawValue).lowercased())
             TextField(prompt, text: input, axis: .vertical)
                 .lineLimit(1...5).textFieldStyle(.plain).focused($focused)
+                .onKeyPress(.return, phases: [.down, .repeat]) { press in
+                    guard press.modifiers.contains(.shift),
+                          let editor = fieldEditor(),
+                          !editor.hasMarkedText() else { return .ignored }
+                    editor.insertNewlineIgnoringFieldEditor(nil)
+                    return .handled
+                }
                 .onSubmit(submit)
                 .onExitCommand { focused = false }
-                .accessibilityLabel(prompt).help("Return to add · Shift-Return for a new line")
+                .accessibilityLabel(prompt).help(tr("Return to add · Shift-Return for a new line"))
                 .padding(.trailing, PadStyle.rowInset)
             if !input.wrappedValue.isEmpty {
-                Button(action: submit) { Image(systemName: "arrow.up.circle.fill").padIcon("Save item") }
+                Button(action: submit) { Image(systemName: "arrow.up.circle.fill").padIcon(tr("Save item")) }
                     .buttonStyle(PadRowStyle()).foregroundStyle(Color.accentColor)
             }
         }
@@ -694,19 +714,19 @@ struct AddTaskView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Add Task").font(PadStyle.title)
-            TextField("Task title", text: $title)
+            Text(tr("Add Task")).font(PadStyle.title)
+            TextField(tr("Task title"), text: $title)
                 .focused($titleFocused)
                 .onSubmit(add)
-            Picker("Place in", selection: $toToday) {
-                Text("Today").tag(true)
-                Text("Inbox").tag(false)
+            Picker(tr("Place in"), selection: $toToday) {
+                Text(tr("Today")).tag(true)
+                Text(tr("Inbox")).tag(false)
             }
             if let error = store.persistenceError { PadNotice(message: error) }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add", action: add)
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Add"), action: add)
                     .disabled(store.isReadOnly || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .keyboardShortcut(.defaultAction)
             }
@@ -745,15 +765,15 @@ struct TaskRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PadRowStyle())
-                .accessibilityLabel(task.isCompleted ? "Reopen \(task.title)" : "Complete \(task.title)")
-                .accessibilityValue(task.isCompleted ? "Completed" : "Open")
+                .accessibilityLabel(task.isCompleted ? tr("Reopen {0}", task.title) : tr("Complete {0}", task.title))
+                .accessibilityValue(task.isCompleted ? tr("Completed") : tr("Open"))
             } else {
                 Image(systemName: task.kind?.icon ?? "note.text").font(PadStyle.icon)
                     .foregroundStyle(.secondary).frame(width: TaskLayout.iconColumnWidth, height: PadStyle.controlHeight)
-                    .accessibilityLabel(task.kind?.rawValue ?? "Note")
+                    .accessibilityLabel(tr(task.kind?.rawValue ?? "Note"))
             }
             if editing {
-                TextField(task.isAction ? "Task title" : "Text", text: $title, axis: .vertical)
+                TextField(task.isAction ? tr("Task title") : tr("Text"), text: $title, axis: .vertical)
                     .lineLimit(1...8).textFieldStyle(.plain)
                     .focused($titleFocused).padding(.vertical, 6).padField(focused: titleFocused)
                     .onSubmit { finishEditing() }
@@ -786,8 +806,8 @@ struct TaskRow: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .frame(width: PadStyle.iconTarget, height: PadStyle.iconTarget)
-            .help(task.isAction ? "Task actions" : "Item actions")
-            .accessibilityLabel("Actions for \(task.title)")
+            .help(task.isAction ? tr("Task actions") : tr("Item actions"))
+            .accessibilityLabel(tr("Actions for {0}", task.title))
         }
         .padding(.vertical, TaskLayout.rowPadding)
         .font(PadStyle.body)
@@ -797,40 +817,40 @@ struct TaskRow: View {
     }
 
     @ViewBuilder private var taskActions: some View {
-        Button(task.isAction ? "Edit Title" : "Edit Text") { beginEditing() }
-        if let openHistory { Button("View Progress…", action: openHistory) }
-        if task.isAction, let addSubtask { Button("Add Subtask…", action: addSubtask) }
-        if task.isAction, let editDetails { Button("Task Details…", action: editDetails) }
+        Button(task.isAction ? tr("Edit Title") : tr("Edit Text")) { beginEditing() }
+        if let openHistory { Button(tr("View Progress…"), action: openHistory) }
+        if task.isAction, let addSubtask { Button(tr("Add Subtask…"), action: addSubtask) }
+        if task.isAction, let editDetails { Button(tr("Task Details…"), action: editDetails) }
         Divider()
-        Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
-        Button("Schedule…") { scheduling = true }
+        Button(task.isToday ? tr("Remove from Today") : tr("Move to Today")) { store.setToday(task.id, !task.isToday) }
+        Button(tr("Schedule…")) { scheduling = true }
         if !task.isCompleted {
             if task.scheduled != store.today.adding(1) {
-                Button("Move to Tomorrow") { store.schedule(task.id, on: store.today.adding(1)) }
+                Button(tr("Move to Tomorrow")) { store.schedule(task.id, on: store.today.adding(1)) }
             }
             if let date = task.scheduled, date > store.today {
-                Button("Carry to Next Day") { store.schedule(task.id, on: date.adding(1)) }
+                Button(tr("Carry to Next Day")) { store.schedule(task.id, on: date.adding(1)) }
             }
             if task.scheduled != nil || task.filed == true {
-                Button("Return to Inbox") { store.schedule(task.id, on: nil) }
+                Button(tr("Return to Inbox")) { store.schedule(task.id, on: nil) }
             }
             if task.threadID == nil {
-                Button("File in Project…") { filing = true }
+                Button(tr("File in Project…")) { filing = true }
                 if task.filed != true {
-                    Button("Keep as Note") { changeKind(.note, retain: true) }
+                    Button(tr("Keep as Note")) { changeKind(.note, retain: true) }
                 }
             }
-            Menu("Convert to") {
+            Menu(tr("Convert to")) {
                 ForEach(CaptureKind.allCases, id: \.self) { kind in
-                    Button(kind.rawValue) { changeKind(kind) }
+                    Button(tr(kind.rawValue)) { changeKind(kind) }
                 }
             }
         }
         Divider()
-        Button("Move Up") { store.moveTask(task.id, by: -1) }
-        Button("Move Down") { store.moveTask(task.id, by: 1) }
+        Button(tr("Move Up")) { store.moveTask(task.id, by: -1) }
+        Button(tr("Move Down")) { store.moveTask(task.id, by: 1) }
         Divider()
-        Button(task.isAction ? "Delete Task" : "Delete Item", role: .destructive) { store.deleteTask(task.id) }
+        Button(task.isAction ? tr("Delete Task") : tr("Delete Item"), role: .destructive) { store.deleteTask(task.id) }
     }
 
     private func changeKind(_ kind: CaptureKind, retain: Bool = false) {
@@ -850,11 +870,11 @@ struct TaskRow: View {
                     .foregroundStyle(task.isCompleted ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
                 if store.selection != .today, let date = task.scheduled, date != store.today {
-                    Text("Planned \(date.localNoon, format: .dateTime.year().month().day())")
+                    Text(tr("Planned {0}", date.localNoon.display(time: .omitted)))
                         .font(PadStyle.metadata).foregroundStyle(.secondary)
                 }
                 if task.isAction, let due = task.dueDate {
-                    Text("Due \(due, format: .dateTime.year().month().day())")
+                    Text(tr("Due {0}", due.display(time: .omitted)))
                         .font(PadStyle.metadata).foregroundStyle(.secondary)
                 }
             }
@@ -863,8 +883,8 @@ struct TaskRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PadRowStyle())
-        .accessibilityLabel(openHistory == nil ? "Edit \(task.title)" : "Progress for \(task.title)")
-        .help(openHistory == nil ? "Edit task" : "View progress history; use Edit in the task menu to rename")
+        .accessibilityLabel(openHistory == nil ? tr("Edit {0}", task.title) : tr("Progress for {0}", task.title))
+        .help(openHistory == nil ? tr("Edit task") : tr("View progress history; use Edit in the task menu to rename"))
     }
     private func finishEditing() {
         guard editing else { return }
@@ -949,18 +969,18 @@ private struct TaskSection: View {
                             }.contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                        .accessibilityValue(expanded ? tr("Expanded") : tr("Collapsed"))
                     } else { heading }
                     Spacer()
                     if completed, !tasks.isEmpty {
-                        Button("Clear…") { confirmingClear = true }
+                        Button(tr("Clear…")) { confirmingClear = true }
                             .controlSize(.small).buttonStyle(.borderless)
-                            .confirmationDialog("Clear \(tasks.count) completed tasks?", isPresented: $confirmingClear,
+                            .confirmationDialog(tr("Clear {0} completed tasks?", tasks.count), isPresented: $confirmingClear,
                                                 titleVisibility: .visible) {
-                                Button("Clear Completed Tasks", role: .destructive) { store.clearCompleted() }
-                                Button("Cancel", role: .cancel) {}
+                                Button(tr("Clear Completed Tasks"), role: .destructive) { store.clearCompleted() }
+                                Button(tr("Cancel"), role: .cancel) {}
                             } message: {
-                                Text("This removes completed tasks and their local task history across all projects. Saved project checkpoints remain. This cannot be undone.")
+                                Text(tr("This removes completed tasks and their local task history across all projects. Saved project checkpoints remain. This cannot be undone."))
                             }
                     }
                 }
@@ -975,13 +995,13 @@ private struct TaskSection: View {
                 }
             }
             if tasks.isEmpty && !showHeader && dropToToday == true {
-                Text("No tasks for today")
+                Text(tr("No tasks for today"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
             }
             if let dropToToday {
-                TaskEntryView(title: dropToToday ? "Add to Today" : "Add to Inbox",
+                TaskEntryView(title: dropToToday ? tr("Add to Today") : tr("Add to Inbox"),
                               toToday: dropToToday, store: store)
                     .overlay(alignment: .top) {
                         if highlighted, !tasks.isEmpty, store.hoveredTaskID == nil {
@@ -1059,18 +1079,18 @@ struct TodayView: View {
             ScrollView {
                 layout {
                     VStack(alignment: .leading, spacing: 3) {
-                        if split { Text("Tasks").font(PadStyle.heading).frame(height: 32) }
-                        TaskSection(title: "Today", tasks: store.todayPageTasks, store: store,
+                        if split { Text(tr("Tasks")).font(PadStyle.heading).frame(height: 32) }
+                        TaskSection(title: tr("Today"), tasks: store.todayPageTasks, store: store,
                                     showHeader: false, dropToToday: current ? true : nil, openTaskHistory: openTaskHistory)
                         if !current {
-                            TaskEntryView(title: "Add to this day", toToday: true, store: store, day: day)
+                            TaskEntryView(title: tr("Add to this day"), toToday: true, store: store, day: day)
                         }
                         PlanMoves(entries: store.tasks.flatMap { $0.moves ?? [] }.filter { $0.from == day })
                         if split { allTasks }
                     }
                     .frame(width: split ? min(450, max(268, width * 0.42)) : nil, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measure($0) }
-                    NotebookPane(library: library, doc: doc, title: "Notes") { focused in
+                    NotebookPane(library: library, doc: doc, title: tr("Notes")) { focused in
                         if focused { store.editingDay = day }
                         else if store.editingDay == day { store.editingDay = nil }
                     }.id(day)
@@ -1087,7 +1107,7 @@ struct TodayView: View {
     private var allTasks: some View {
         Button { store.navigate(to: .tasks, composing: NSApp.keyWindow?.hasMarkedInput == true) } label: {
             HStack {
-                Text("All Tasks")
+                Text(tr("All Tasks"))
                 Spacer()
                 Image(systemName: "chevron.right")
             }
@@ -1107,21 +1127,21 @@ struct TasksView: View {
     var body: some View {
         NativePage {
             VStack(alignment: .leading, spacing: TaskLayout.sectionSpacing) {
-                TaskSection(title: "Today", tasks: store.todayTasks, store: store, dropToToday: true,
+                TaskSection(title: tr("Today"), tasks: store.todayTasks, store: store, dropToToday: true,
                             openTaskHistory: openTaskHistory)
                 Divider()
-                TaskSection(title: "Inbox", tasks: store.inboxTasks, store: store, dropToToday: false,
+                TaskSection(title: tr("Inbox"), tasks: store.inboxTasks, store: store, dropToToday: false,
                             openTaskHistory: openTaskHistory)
                 Divider()
                 if !store.otherPlans.isEmpty {
-                    TaskSection(title: "Other dates", tasks: store.otherPlans, store: store, openTaskHistory: openTaskHistory)
+                    TaskSection(title: tr("Other dates"), tasks: store.otherPlans, store: store, openTaskHistory: openTaskHistory)
                     Divider()
                 }
                 if !store.retainedNotes.isEmpty {
-                    TaskSection(title: "Notes", tasks: store.retainedNotes, store: store, openTaskHistory: openTaskHistory)
+                    TaskSection(title: tr("Notes"), tasks: store.retainedNotes, store: store, openTaskHistory: openTaskHistory)
                     Divider()
                 }
-                TaskSection(title: "Completed", tasks: store.completedTasks, store: store,
+                TaskSection(title: tr("Completed"), tasks: store.completedTasks, store: store,
                             openTaskHistory: openTaskHistory, completed: true)
             }
         }
@@ -1141,16 +1161,16 @@ struct WebWorkspaceView: View {
                     .overlay(alignment: .top) {
                         if webContent.isLoading {
                             ProgressView().controlSize(.small).padding(8).background(PadStyle.surface, in: Capsule())
-                                .accessibilityLabel("Loading website")
+                                .accessibilityLabel(tr("Loading website"))
                         }
                     }
                     .overlay {
                         if let message = webContent.loadError {
                             VStack(spacing: 12) {
                                 Image(systemName: "network.slash").font(.title2).foregroundStyle(.secondary)
-                                Text("Couldn’t load \(item.name)").font(PadStyle.heading).lineLimit(2)
-                                Text(message).font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(4).help(message)
-                                Button("Try Again") { webContent.retry(item) }
+                                Text(tr("Couldn’t load {0}", item.name)).font(PadStyle.heading).lineLimit(2)
+                                Text(displayMessage(message)).font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(4).help(displayMessage(message))
+                                Button(tr("Try Again")) { webContent.retry(item) }
                             }.multilineTextAlignment(.center).padding(PadStyle.gutter)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(PadStyle.surface)
                         }
@@ -1158,8 +1178,8 @@ struct WebWorkspaceView: View {
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "moon.zzz").font(.system(size: 24)).foregroundStyle(.secondary)
-                    Text("Website sleeping").font(PadStyle.heading)
-                    Button("Wake Website") { webContent.wake(item.id, url: item.url) }
+                    Text(tr("Website sleeping")).font(PadStyle.heading)
+                    Button(tr("Wake Website")) { webContent.wake(item.id, url: item.url) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -1183,15 +1203,15 @@ struct WebControlsView: View {
                 Spacer()
             }
             HStack(spacing: 10) {
-                control("chevron.left", "Back", enabled: webContent.canGoBack) { webContent.goBack() }
-                control("chevron.right", "Forward", enabled: webContent.canGoForward) { webContent.goForward() }
-                control("house", "Home", enabled: webContent.webView != nil) { webContent.load(item.url) }
-                control("arrow.clockwise", "Reload", enabled: webContent.webView != nil) { webContent.reload() }
-                control("arrow.up.right", "Open in Default Browser") {
+                control("chevron.left", tr("Back"), enabled: webContent.canGoBack) { webContent.goBack() }
+                control("chevron.right", tr("Forward"), enabled: webContent.canGoForward) { webContent.goForward() }
+                control("house", tr("Home"), enabled: webContent.webView != nil) { webContent.load(item.url) }
+                control("arrow.clockwise", tr("Reload"), enabled: webContent.webView != nil) { webContent.reload() }
+                control("arrow.up.right", tr("Open in Default Browser")) {
                     NSWorkspace.shared.open(webContent.lastURL(for: item))
                 }
             }
-            Toggle("Active", isOn: Binding(get: { webContent.isActive(item.id) }, set: { active in
+            Toggle(tr("Active"), isOn: Binding(get: { webContent.isActive(item.id) }, set: { active in
                 if active { webContent.wake(item.id, url: item.url) }
                 else { webContent.sleep(item.id) }
             }))
@@ -1199,7 +1219,7 @@ struct WebControlsView: View {
             .controlSize(.small)
             Divider()
             Button(action: showSettings) {
-                HStack { Text("Website Settings"); Spacer(); Image(systemName: "chevron.right") }
+                HStack { Text(tr("Website Settings")); Spacer(); Image(systemName: "chevron.right") }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                     .contentShape(Rectangle())
@@ -1231,29 +1251,29 @@ struct WebsiteSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if showBack {
-                Button(action: onBack) { Label("Website Settings", systemImage: "chevron.left") }
+                Button(action: onBack) { Label(tr("Website Settings"), systemImage: "chevron.left") }
                     .buttonStyle(.plain).font(.headline)
-            } else { Text("Website Settings").font(.headline) }
-            Text("Name").font(.caption).foregroundStyle(.secondary)
-            TextField("Name", text: $name).disabled(item.id == WebItem.chatGPTID)
-            Text("URL").font(.caption).foregroundStyle(.secondary)
-            TextField("URL", text: $url)
+            } else { Text(tr("Website Settings")).font(.headline) }
+            Text(tr("Name")).font(.caption).foregroundStyle(.secondary)
+            TextField(tr("Name"), text: $name).disabled(item.id == WebItem.chatGPTID)
+            Text(tr("URL")).font(.caption).foregroundStyle(.secondary)
+            TextField(tr("URL"), text: $url)
                 .textContentType(.URL)
                 .disabled(item.id == WebItem.chatGPTID)
-            Toggle("Auto Sleep When Inactive", isOn: Binding(
+            Toggle(tr("Auto Sleep When Inactive"), isOn: Binding(
                 get: { store.webItem(id: item.id)?.autoSleepWhenInactive ?? false },
                 set: { store.setAutoSleep(item.id, enabled: $0) }))
             .toggleStyle(.switch)
             .controlSize(.small)
-            if let error { Text(error).font(.caption).foregroundStyle(PadStyle.error) }
+            if let error { Text(displayMessage(error)).font(.caption).foregroundStyle(PadStyle.error) }
             if item.id != WebItem.chatGPTID {
                 HStack {
-                    Button("Remove Website", role: .destructive, action: onDelete)
+                    Button(tr("Remove Website"), role: .destructive, action: onDelete)
                     Spacer()
-                    Button("Save") {
+                    Button(tr("Save")) {
                         if let message = store.updateWebsite(item.id, name: name, urlText: url) { error = message }
                         else {
-                            if let updated = store.webItem(id: item.id) {
+                            if let updated = store.webItem(id: item.id), updated.url != item.url {
                                 webContent.updateSite(updated, selected: store.selection == .web(item.id))
                             }
                             onClose()
@@ -1279,25 +1299,25 @@ struct AddWebsiteView: View {
     private var preview: WebItem? {
         let candidate = url.contains("://") ? url : "https://\(url)"
         guard let value = URL(string: candidate), value.host != nil else { return nil }
-        return WebItem(name: name.isEmpty ? (value.host ?? "Website") : name, url: value)
+        return WebItem(name: name.isEmpty ? (value.host ?? tr("Website")) : name, url: value)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Add Website").font(PadStyle.title)
-            TextField("Name", text: $name)
-            TextField("URL", text: $url)
+            Text(tr("Add Website")).font(PadStyle.title)
+            TextField(tr("Name"), text: $name)
+            TextField(tr("URL"), text: $url)
                 .textContentType(.URL)
             HStack(spacing: 10) {
                 if let preview { FaviconView(item: preview) }
-                Text(preview?.url.host ?? "Icon preview")
+                Text(preview?.url.host ?? tr("Icon preview"))
                     .foregroundStyle(.secondary)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(PadStyle.error) }
+            if let error { Text(displayMessage(error)).font(.caption).foregroundStyle(PadStyle.error) }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add") {
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Add")) {
                     if let message = store.addWebsite(name: name, urlText: url) { error = message }
                     else { dismiss() }
                 }

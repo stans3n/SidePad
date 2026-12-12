@@ -21,6 +21,8 @@ private struct WorkspaceModeKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    // A nonactivating panel can own the field editor while NSApp.keyWindow is nil.
+    @Entry var workspaceFieldEditor: @MainActor () -> NSTextView? = { NSApp.keyWindow?.firstResponder as? NSTextView }
     var workspaceMode: WorkspaceMode {
         get { self[WorkspaceModeKey.self] }
         set { self[WorkspaceModeKey.self] = newValue }
@@ -88,10 +90,10 @@ final class WindowPresentation: ObservableObject {
 struct LaunchPresentationPicker: View {
     @EnvironmentObject private var presentation: WindowPresentation
     var body: some View {
-        Picker("Window on launch", selection: $presentation.launch) {
-            Text("Remember last mode").tag(LaunchPresentation.last)
-            Text("Window").tag(LaunchPresentation.window)
-            Text("Edge panel").tag(LaunchPresentation.edge)
+        Picker(tr("Window on launch"), selection: $presentation.launch) {
+            Text(tr("Remember last mode")).tag(LaunchPresentation.last)
+            Text(tr("Window")).tag(LaunchPresentation.window)
+            Text(tr("Edge panel")).tag(LaunchPresentation.edge)
         }
     }
 }
@@ -99,6 +101,6 @@ struct LaunchPresentationPicker: View {
 struct PanelLevelToggle: View {
     @EnvironmentObject private var presentation: WindowPresentation
     var body: some View {
-        Toggle("Keep panel above other windows", isOn: $presentation.alwaysOnTop)
+        Toggle(tr("Keep panel above other windows"), isOn: $presentation.alwaysOnTop)
     }
 }

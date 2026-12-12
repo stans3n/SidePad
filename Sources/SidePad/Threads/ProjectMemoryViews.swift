@@ -28,7 +28,7 @@ struct MemoryDisclosure<Content: View>: View {
                 .frame(maxWidth: .infinity, minHeight: 36).contentShape(Rectangle())
             }
             .buttonStyle(PadRowStyle())
-            .accessibilityLabel(title).accessibilityValue([detail, isExpanded ? "Expanded" : "Collapsed"].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel(title).accessibilityValue([detail, isExpanded ? tr("Expanded") : tr("Collapsed")].compactMap { $0 }.joined(separator: ", "))
             if isExpanded {
                 content().padding(.top, 4).padding(.bottom, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,19 +51,19 @@ struct ProjectResumeTimeline: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let previous {
-                station(title: "Previous", text: previous.text, completed: true, connected: true, date: previous.timestamp) {
+                station(title: tr("Previous"), text: previous.text, completed: true, connected: true, date: previous.timestamp) {
                     showHistory()
                 }
             } else {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "circle.dashed").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 18, height: 20)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Previous").font(PadStyle.secondary).foregroundStyle(.secondary)
-                        Text("No checkpoint or completed step recorded.").font(PadStyle.body).foregroundStyle(.secondary)
+                        Text(tr("Previous")).font(PadStyle.secondary).foregroundStyle(.secondary)
+                        Text(tr("No checkpoint or completed step recorded.")).font(PadStyle.body).foregroundStyle(.secondary)
                     }
                 }.padding(.horizontal, PadStyle.rowInset).padding(.vertical, 8)
             }
-            station(title: "Next Step", text: next.text, completed: false, connected: false, date: nil) {
+            station(title: tr("Next Step"), text: next.displayText, completed: false, connected: false, date: nil) {
                 if let taskID = next.taskID { openTask(taskID) } else { setNext() }
             }
         }
@@ -145,9 +145,9 @@ struct ProjectHistoryView: View {
         let entries = ProjectHistoryProjection.entries(thread: thread, tasks: tasks)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("History").font(PadStyle.heading)
+                Text(tr("History")).font(PadStyle.heading)
                 Spacer()
-                Text("\(entries.count) entries").font(PadStyle.metadata).foregroundStyle(.secondary)
+                Text(tr("{0} entries", entries.count)).font(PadStyle.metadata).foregroundStyle(.secondary)
             }.padding(.bottom, 4)
             ForEach(Array(entries.prefix(limit))) { entry in
                 VStack(alignment: .leading, spacing: 6) {
@@ -155,8 +155,8 @@ struct ProjectHistoryView: View {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: entry.symbol).font(PadStyle.secondary).foregroundStyle(.secondary).frame(width: 18).padding(.top, 3)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(entry.title).font(PadStyle.body).lineLimit(selectedID == entry.id ? nil : 2)
-                                Text("\(entry.kind) · \(entry.timestamp.formatted(date: .abbreviated, time: .shortened))")
+                                Text(entry.checkpoint == nil && entry.event == nil ? tr(entry.title) : entry.title).font(PadStyle.body).lineLimit(selectedID == entry.id ? nil : 2)
+                                Text("\(tr(entry.kind)) · \(entry.timestamp.display(date: .abbreviated, time: .shortened))")
                                     .font(PadStyle.metadata).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 0)
@@ -165,12 +165,12 @@ struct ProjectHistoryView: View {
                         }
                         .padding(8).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(PadRowStyle())
-                        .accessibilityValue(selectedID == entry.id ? "Expanded" : "Collapsed")
+                        .accessibilityValue(selectedID == entry.id ? tr("Expanded") : tr("Collapsed"))
                     if selectedID == entry.id { evidence(entry).padding(.leading, 34).padding(.bottom, 12).transition(.opacity) }
                 }
             }
             if entries.count > limit {
-                Button("Load Earlier 50") { limit += 50 }
+                Button(tr("Load Earlier 50")) { limit += 50 }
                     .frame(maxWidth: .infinity, minHeight: 36).buttonStyle(.borderless)
             }
         }
@@ -179,13 +179,13 @@ struct ProjectHistoryView: View {
 
     @ViewBuilder private func evidence(_ entry: ProjectHistoryEntry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(ProgressTimestamp.format(entry.timestamp)).font(PadStyle.metadata).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(entry.timestamp.display(time: .standard)).font(PadStyle.metadata).foregroundStyle(.secondary).textSelection(.enabled)
             if let checkpoint = entry.checkpoint {
-                Text("Saved checkpoint · \(checkpoint.origin.rawValue)").font(PadStyle.secondary).foregroundStyle(.secondary)
+                Text(tr("Saved checkpoint · {0}", tr(checkpoint.origin.rawValue))).font(PadStyle.secondary).foregroundStyle(.secondary)
                 if let snapshot = checkpoint.snapshot { MemorySnapshotView(snapshot: snapshot) }
                 if !checkpoint.relatedTaskIDs.isEmpty {
                     let titles = checkpoint.relatedTaskIDs.map { id in tasks.first(where: { $0.id == id })?.title ?? id.uuidString }
-                    Text("Related tasks: \(titles.joined(separator: ", "))")
+                    Text(tr("Related tasks: {0}", titles.joined(separator: ", ")))
                         .help(checkpoint.relatedTaskIDs.map(\.uuidString).joined(separator: ", "))
                         .font(PadStyle.metadata).foregroundStyle(.secondary).textSelection(.enabled)
                 }
@@ -196,21 +196,21 @@ struct ProjectHistoryView: View {
                     } else {
                         Text(verbatim: url.isFileURL ? url.path : url.absoluteString)
                             .font(PadStyle.secondary).textSelection(.enabled)
-                            .help("Review local locations in Resume Workspace")
+                            .help(tr("Review local locations in Resume Workspace"))
                     }
                 }
             } else if let event = entry.event {
-                Text("Recorded activity · \(event.source.rawValue)").font(PadStyle.secondary).foregroundStyle(.secondary)
+                Text(tr("Recorded activity · {0}", tr(event.source.rawValue))).font(PadStyle.secondary).foregroundStyle(.secondary)
                 if let completed = event.taskCompleted {
-                    Text(completed ? "Task was complete" : "Task was open").font(PadStyle.secondary).foregroundStyle(.secondary)
+                    Text(completed ? tr("Task was complete") : tr("Task was open")).font(PadStyle.secondary).foregroundStyle(.secondary)
                 }
                 MemorySnapshotView(snapshot: event.snapshot)
                 if let raw = event.rawInput, !raw.isEmpty {
-                    Text("Original input").font(PadStyle.secondary.weight(.medium))
+                    Text(tr("Original input")).font(PadStyle.secondary.weight(.medium))
                     Text(raw).font(PadStyle.secondary).textSelection(.enabled)
                 }
             } else {
-                Text("Creation time from the saved record. No earlier state was recorded.").font(PadStyle.secondary).foregroundStyle(.secondary)
+                Text(tr("Creation time from the saved record. No earlier state was recorded.")).font(PadStyle.secondary).foregroundStyle(.secondary)
             }
         }
     }
@@ -220,12 +220,12 @@ struct MemorySnapshotView: View {
     let snapshot: ProgressSnapshot
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            field("Current State", snapshot.currentState)
-            field("Next Step", snapshot.nextAction)
-            field("Blockers", snapshot.blockers)
-            field("Legacy Resume Point", snapshot.resumePoint)
+            field(tr("Current State"), snapshot.currentState)
+            field(tr("Next Step"), snapshot.nextAction)
+            field(tr("Blockers"), snapshot.blockers)
+            field(tr("Legacy Resume Point"), snapshot.resumePoint)
             if [snapshot.currentState, snapshot.nextAction, snapshot.blockers, snapshot.resumePoint].allSatisfy(\.isEmpty) {
-                Text("No state fields were recorded for this entry.").font(PadStyle.secondary).foregroundStyle(.secondary)
+                Text(tr("No state fields were recorded for this entry.")).font(PadStyle.secondary).foregroundStyle(.secondary)
             }
         }
     }
@@ -291,16 +291,16 @@ struct CheckpointEditor: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label(draft.thread.title, systemImage: "folder").font(PadStyle.secondary)
                         .foregroundStyle(.secondary).lineLimit(2)
-                    PadTextField(label: "Where did you stop?", placeholder: "A short note for next time…",
+                    PadTextField(label: tr("Where did you stop?"), placeholder: tr("A short note for next time…"),
                                  text: $draft.note, lines: 3...8, initiallyFocused: !draft.isDirty)
-                    MemoryDisclosure("More details", symbol: "slider.horizontal.3", isExpanded: $draft.showDetails) {
+                    MemoryDisclosure(tr("More details"), symbol: "slider.horizontal.3", isExpanded: $draft.showDetails) {
                         VStack(alignment: .leading, spacing: 10) {
-                            PadTextField(label: "Next Step", placeholder: "What to do next", text: $draft.nextAction, lines: 1...4)
-                            PadTextField(label: "Current State", placeholder: "Where the work stands", text: $draft.currentState, lines: 1...4)
-                            PadTextField(label: "Blockers", placeholder: "What is in the way", text: $draft.blockers, lines: 1...4)
-                            PadTextField(label: "Resources", placeholder: "One link per line", text: $draft.resources, lines: 1...4)
+                            PadTextField(label: tr("Next Step"), placeholder: tr("What to do next"), text: $draft.nextAction, lines: 1...4)
+                            PadTextField(label: tr("Current State"), placeholder: tr("Where the work stands"), text: $draft.currentState, lines: 1...4)
+                            PadTextField(label: tr("Blockers"), placeholder: tr("What is in the way"), text: $draft.blockers, lines: 1...4)
+                            PadTextField(label: tr("Resources"), placeholder: tr("One link per line"), text: $draft.resources, lines: 1...4)
                             if !tasks.isEmpty {
-                                Text("Related tasks").font(PadStyle.secondary.weight(.medium))
+                                Text(tr("Related tasks")).font(PadStyle.secondary.weight(.medium))
                                 ForEach(tasks) { task in
                                     Toggle(task.title, isOn: Binding(get: { draft.relatedTaskIDs.contains(task.id) }, set: {
                                         if $0 { draft.relatedTaskIDs.insert(task.id) } else { draft.relatedTaskIDs.remove(task.id) }
@@ -316,11 +316,11 @@ struct CheckpointEditor: View {
             }
             Divider()
             HStack(spacing: 4) {
-                Button("Cancel") {
+                Button(tr("Cancel")) {
                     if draft.isDirty { confirming = true } else { onCancel() }
                 }.keyboardShortcut(.cancelAction)
                 Spacer(minLength: 0)
-                Button("Save Checkpoint") {
+                Button(tr("Save Checkpoint")) {
                     do { try draft.save(in: threads); onSaved() }
                     catch { self.error = error.localizedDescription }
                 }
@@ -329,9 +329,9 @@ struct CheckpointEditor: View {
             }
             .padding(12).controlSize(.small)
         }
-        .confirmationDialog("Discard this checkpoint draft?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Discard Draft", role: .destructive, action: onCancel)
-            Button("Keep Editing", role: .cancel) {}
+        .confirmationDialog(tr("Discard this checkpoint draft?"), isPresented: $confirming, titleVisibility: .visible) {
+            Button(tr("Discard Draft"), role: .destructive, action: onCancel)
+            Button(tr("Keep Editing"), role: .cancel) {}
         }
     }
 }

@@ -45,7 +45,7 @@ struct ProjectWorkflowActions: View {
 
     private var resumeButton: some View {
         Button { sheet = .resume(thread.id) } label: {
-            Label("Resume Workspace", systemImage: "folder")
+            Label(tr("Resume Workspace"), systemImage: "folder")
                 .padding(.horizontal, 6).frame(minHeight: PadStyle.controlHeight)
         }
     }
@@ -54,7 +54,7 @@ struct ProjectWorkflowActions: View {
         Button {
             sheet = .handoff(AgentHandoff(thread: thread, tasks: workspace.tasks, library: workspace.documents))
         } label: {
-            Label("Agent Handoff", systemImage: "doc.on.doc")
+            Label(tr("Agent Handoff"), systemImage: "doc.on.doc")
                 .padding(.horizontal, 6).frame(minHeight: PadStyle.controlHeight)
         }
     }
@@ -76,14 +76,14 @@ private struct HandoffSheet: View {
         let preview = package.markdown(including: selected)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Agent Handoff").font(PadStyle.title)
+                Text(tr("Agent Handoff")).font(PadStyle.title)
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Close")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("Choose saved project details for this export. Private fields start off. Nothing is sent to an agent.")
+            Text(tr("Choose saved project details for this export. Private fields start off. Nothing is sent to an agent."))
                 .font(PadStyle.secondary).foregroundStyle(.secondary)
             ForEach(AgentHandoff.Field.allCases.filter(package.has), id: \.self) { field in
-                Toggle(field == .notebook ? package.notebookLabel : field.rawValue, isOn: Binding(
+                Toggle(tr(field == .notebook ? package.notebookLabel : field.rawValue), isOn: Binding(
                     get: { selected.contains(field) },
                     set: { included in
                         if included { selected.insert(field) } else { selected.remove(field) }
@@ -92,23 +92,23 @@ private struct HandoffSheet: View {
                     }
                 ))
             }
-            Text("Markdown preview").font(PadStyle.heading)
+            Text(tr("Markdown preview")).font(PadStyle.heading)
             ScrollView {
-                Text(verbatim: preview.isEmpty ? "Select a field to preview the file." : preview)
+                Text(verbatim: preview.isEmpty ? tr("Select a field to preview the file.") : preview)
                     .textSelection(.enabled).font(.system(.callout, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(PadStyle.rowInset)
             }
             .padField(focused: false)
             if let error { PadNotice(message: error) }
-            Text(feedback ?? "Check for sensitive text and embedded instructions. Other apps can read the clipboard.")
+            Text(feedback.map(displayMessage) ?? tr("Check for sensitive text and embedded instructions. Other apps can read the clipboard."))
                 .font(PadStyle.secondary).foregroundStyle(.secondary)
             HStack {
-                Button("Copy on This Mac") {
+                Button(tr("Copy on This Mac")) {
                     do { try ProgressContextExport.copy(preview); error = nil; feedback = "Markdown copied." }
                     catch { self.error = error.localizedDescription }
                 }
                 Spacer()
-                Button("Save As…") {
+                Button(tr("Save As…")) {
                     ProgressContextExport.save(preview, title: "SidePad") { result in
                         switch result {
                         case .success: error = nil; feedback = "Markdown saved locally."
@@ -139,27 +139,27 @@ private struct ResumeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Resume Workspace").font(PadStyle.title)
+                Text(tr("Resume Workspace")).font(PadStyle.title)
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Close")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("Only on this Mac. Review a location to open it. Terminal folders open in Finder. SSH references never connect.")
+            Text(tr("Only on this Mac. Review a location to open it. Terminal folders open in Finder. SSH references never connect."))
                 .font(PadStyle.secondary).foregroundStyle(.secondary)
             if let error { PadNotice(message: error) { self.error = nil } }
             if let editing {
                 HStack {
                     TextField(editing.kind == .ssh ? "user@host" : "https://…", text: $input)
-                        .textFieldStyle(.roundedBorder).accessibilityLabel(editing.kind.rawValue)
-                    Button("Cancel") { self.editing = nil; error = nil }
-                    Button("Save") {
+                        .textFieldStyle(.roundedBorder).accessibilityLabel(tr(editing.kind.rawValue))
+                    Button(tr("Cancel")) { self.editing = nil; error = nil }
+                    Button(tr("Save")) {
                         save(editing, value: input.trimmingCharacters(in: .whitespacesAndNewlines))
                     }.disabled(input.isEmpty).keyboardShortcut(.defaultAction)
                 }
-                Text("Avoid secrets and private access links.").font(PadStyle.metadata).foregroundStyle(.secondary)
+                Text(tr("Avoid secrets and private access links.")).font(PadStyle.metadata).foregroundStyle(.secondary)
             } else {
-                Menu("Add Resource") {
+                Menu(tr("Add Resource")) {
                     ForEach(ResumeResource.Kind.allCases, id: \.self) { kind in
-                        Button(kind.rawValue) { edit(ResumeResource(kind: kind, value: "")) }
+                        Button(tr(kind.rawValue)) { edit(ResumeResource(kind: kind, value: "")) }
                     }
                 }.fixedSize().disabled(store == nil)
             }
@@ -167,7 +167,7 @@ private struct ResumeSheet: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if store?.items.isEmpty == true {
-                        Text("Add a folder, app or link to pick up where you left off.")
+                        Text(tr("Add a folder, app or link to pick up where you left off."))
                             .font(PadStyle.body).foregroundStyle(.secondary)
                     }
                     ForEach(store?.items ?? []) { item in row(item) }
@@ -178,24 +178,24 @@ private struct ResumeSheet: View {
             do { store = try ResumeResources(directory: directory, project: project) }
             catch { self.error = error.localizedDescription }
         }
-        .alert("Open this resource?", isPresented: Binding(get: { reviewed != nil },
+        .alert(tr("Open this resource?"), isPresented: Binding(get: { reviewed != nil },
             set: { if !$0 { reviewed = nil } }), presenting: reviewed) { review in
-            Button("Cancel", role: .cancel) {}
-            Button(review.action.title) { open(review) }
+            Button(tr("Cancel"), role: .cancel) {}
+            Button(review.action.displayTitle) { open(review) }
         } message: { review in
-            Text(verbatim: review.item.kind.rawValue + "\n" + review.item.value)
+            Text(verbatim: tr(review.item.kind.rawValue) + "\n" + review.item.value)
         }
     }
 
     private func row(_ item: ResumeResource) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: PadStyle.smallGap) {
-                Text(item.kind.rawValue).font(PadStyle.secondary.weight(.medium))
+                Text(tr(item.kind.rawValue)).font(PadStyle.secondary.weight(.medium))
                 Text(verbatim: item.value).font(PadStyle.secondary).foregroundStyle(.secondary)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, alignment: .leading)
             if item.kind != .ssh {
-                Button(item.kind == .application ? "Launch…" : item.kind.directory ? "Show" : "Open…") {
+                Button(item.kind == .application ? tr("Launch…") : item.kind.directory ? tr("Show") : tr("Open…")) {
                     do {
                         error = nil
                         let action = try item.action()
@@ -208,12 +208,12 @@ private struct ResumeSheet: View {
                 }.controlSize(.small)
             }
             Menu {
-                Button("Edit…") { edit(item) }
-                Button("Remove Reference", role: .destructive) {
+                Button(tr("Edit…")) { edit(item) }
+                Button(tr("Remove Reference"), role: .destructive) {
                     do { try store?.remove(item.id); error = nil }
                     catch { self.error = error.localizedDescription }
                 }
-            } label: { Image(systemName: "ellipsis").padIcon("Manage " + item.kind.rawValue) }
+            } label: { Image(systemName: "ellipsis").padIcon(tr("Manage {0}", tr(item.kind.rawValue))) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         }
     }
@@ -222,7 +222,7 @@ private struct ResumeSheet: View {
         error = nil
         guard item.kind.local else { editing = item; input = item.value; return }
         let panel = NSOpenPanel()
-        panel.title = "Choose " + item.kind.rawValue
+        panel.title = tr("Choose {0}", tr(item.kind.rawValue))
         panel.canChooseDirectories = item.kind.directory
         panel.canChooseFiles = !item.kind.directory
         panel.resolvesAliases = false
@@ -245,7 +245,7 @@ private struct ResumeSheet: View {
     }
 
     private func open(_ review: Review) {
-        let failed = "Couldn’t open the resource. Check the location and app permissions."
+        let failed = tr("Couldn’t open the resource. Check the location and app permissions.")
         do {
             guard try review.item.action() == review.action else { error = failed; return }
             switch review.action {

@@ -9,6 +9,14 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
 
     static func main() {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--verify-resources"]) {
+            guard let url = SidePadResources.url("zh-Hans", extension: "json"),
+                  Localization.chinese["Settings"] == "设置", (try? AIResources.systemPrompt()) != nil else {
+                exit(EXIT_FAILURE)
+            }
+            print("Resources verified at \(url.path)")
+            return
+        }
         let app = NSApplication.shared
         let delegate = SidePadApp()
         app.setActivationPolicy(.accessory)
@@ -16,45 +24,57 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         withExtendedLifetime(delegate) { app.run() }
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    private func installMenus() {
         // Native responder-chain commands are necessary for WebKit editing shortcuts.
         let menu = NSMenu(title: "Side Pad")
         let appMenu = NSMenu(title: "Side Pad")
-        let settings = appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+        let settings = appMenu.addItem(withTitle: tr("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide SidePad", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)),
+        appMenu.addItem(withTitle: tr("Hide SidePad"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: tr("Hide Others"), action: #selector(NSApplication.hideOtherApplications(_:)),
                         keyEquivalent: "h").keyEquivalentModifierMask = [.command, .option]
-        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: tr("Show All"), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Side Pad", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: tr("Quit Side Pad"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appItem = NSMenuItem(title: "Side Pad", action: nil, keyEquivalent: "")
         appItem.submenu = appMenu
         menu.addItem(appItem)
-        let edit = NSMenu(title: "Edit")
-        for (title, action, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
-                                     ("Copy", "copy:", "c"), ("Paste", "paste:", "v"),
-                                     ("Select All", "selectAll:", "a")] {
+        let edit = NSMenu(title: tr("Edit"))
+        for (title, action, key) in [(tr("Undo"), "undo:", "z"), (tr("Redo"), "redo:", "Z"), (tr("Cut"), "cut:", "x"),
+                                     (tr("Copy"), "copy:", "c"), (tr("Paste"), "paste:", "v"),
+                                     (tr("Select All"), "selectAll:", "a")] {
             edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
         }
-        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let editItem = NSMenuItem(title: tr("Edit"), action: nil, keyEquivalent: "")
         editItem.submenu = edit
         menu.addItem(editItem)
-        let windows = NSMenu(title: "Window")
-        windows.addItem(withTitle: "Show SidePad", action: #selector(showWorkspace), keyEquivalent: "0").target = self
-        let toggle = windows.addItem(withTitle: "Switch Window / Edge Mode", action: #selector(switchMode), keyEquivalent: "e")
+        let windows = NSMenu(title: tr("Window"))
+        windows.addItem(withTitle: tr("Show SidePad"), action: #selector(showWorkspace), keyEquivalent: "0").target = self
+        let toggle = windows.addItem(withTitle: tr("Switch Window / Edge Mode"), action: #selector(switchMode), keyEquivalent: "e")
         toggle.target = self
         toggle.keyEquivalentModifierMask = [.command, .option]
         windows.addItem(.separator())
-        windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        windows.addItem(withTitle: "Close", action: #selector(closeWindow), keyEquivalent: "w").target = self
-        let windowItem = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
+        windows.addItem(withTitle: tr("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: tr("Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(withTitle: tr("Close"), action: #selector(closeWindow), keyEquivalent: "w").target = self
+        let windowItem = NSMenuItem(title: tr("Window"), action: nil, keyEquivalent: "")
         windowItem.submenu = windows
         menu.addItem(windowItem)
         NSApp.windowsMenu = windows
         NSApp.mainMenu = menu
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installMenus()
+        Localization.shared.didChange = { [weak self] in
+            self?.installMenus()
+            self?.controller?.updateTitles()
+            self?.statusItem?.button?.toolTip = tr("SidePad status menu")
+            self?.statusItem?.button?.setAccessibilityLabel(tr("SidePad status menu"))
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(localeChanged),
+            name: NSLocale.currentLocaleDidChangeNotification, object: nil)
         let isDemo = Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") as? Bool == true
         // Optional per-demo appearance supports visual QA without changing macOS settings.
         if isDemo, let appearance = Bundle.main.object(forInfoDictionaryKey: "SidePadDemoAppearance") as? String {
@@ -85,7 +105,8 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
             let icon = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Side Pad")
             icon?.isTemplate = true
             button.image = icon
-            button.toolTip = "Side Pad"
+            button.toolTip = tr("SidePad status menu")
+            button.setAccessibilityLabel(tr("SidePad status menu"))
             button.target = self
             button.action = #selector(statusItemClicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -93,6 +114,10 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         statusItem = item
         if isDemo { controller.show(animated: false) }
         NSLog("Side Pad started")
+    }
+
+    @objc private func localeChanged() {
+        Localization.shared.updateSystemLanguage()
     }
 
     @objc private func statusItemClicked() {
@@ -106,35 +131,35 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
                 item.target = self
                 item.state = checked ? .on : .off
             }
-            add(controller.isShown ? "Hide Side Pad" : "Show Side Pad", #selector(togglePanel))
+            add(controller.isShown ? tr("Hide Side Pad") : tr("Show Side Pad"), #selector(togglePanel))
             let inWindow = controller.presentation.mode == .window
-            add(inWindow ? "Attach to Screen Edge" : "Expand into Window", #selector(switchMode))
+            add(inWindow ? tr("Attach to Screen Edge") : tr("Expand into Window"), #selector(switchMode))
             menu.addItem(.separator())
-            add("Today", #selector(openToday), checked: controller.store.selection == .today)
-            add("Tasks", #selector(openTasks), checked: controller.store.selection == .tasks)
-            add("Threads", #selector(openThreads), checked: controller.store.selection == .threads)
+            add(tr("Today"), #selector(openToday), checked: controller.store.selection == .today)
+            add(tr("Tasks"), #selector(openTasks), checked: controller.store.selection == .tasks)
+            add(tr("Threads"), #selector(openThreads), checked: controller.store.selection == .threads)
             add("ChatGPT", #selector(openChatGPT), checked: controller.store.selection == .web(WebItem.chatGPTID))
             menu.addItem(.separator())
-            let dockLeft = menu.addItem(withTitle: "Dock to Left", action: #selector(dockLeft), keyEquivalent: "")
+            let dockLeft = menu.addItem(withTitle: tr("Dock to Left"), action: #selector(dockLeft), keyEquivalent: "")
             dockLeft.target = self
             dockLeft.isEnabled = inWindow || controller.store.placement != .docked(edge: .left)
-            let dockRight = menu.addItem(withTitle: "Dock to Right", action: #selector(dockRight), keyEquivalent: "")
+            let dockRight = menu.addItem(withTitle: tr("Dock to Right"), action: #selector(dockRight), keyEquivalent: "")
             dockRight.target = self
             dockRight.isEnabled = inWindow || controller.store.placement != .docked(edge: .right)
             if !inWindow {
-                let float = menu.addItem(withTitle: "Float Panel", action: #selector(floatWindow), keyEquivalent: "")
+                let float = menu.addItem(withTitle: tr("Float Panel"), action: #selector(floatWindow), keyEquivalent: "")
                 float.target = self
                 float.isEnabled = !controller.isFloating
                 menu.addItem(.separator())
-                add("Always on Top", #selector(toggleTop), checked: controller.presentation.alwaysOnTop)
+                add(tr("Always on Top"), #selector(toggleTop), checked: controller.presentation.alwaysOnTop)
                 if !controller.isFloating {
-                    add("Pin", #selector(pinPanel), checked: !controller.store.autoHide)
-                    add("Auto Hide", #selector(autoHidePanel), checked: controller.store.autoHide)
+                    add(tr("Pin"), #selector(pinPanel), checked: !controller.store.autoHide)
+                    add(tr("Auto Hide"), #selector(autoHidePanel), checked: controller.store.autoHide)
                 }
             }
             menu.addItem(.separator())
-            add("Settings…", #selector(showSettings))
-            add("Quit Side Pad", #selector(quitSidePad))
+            add(tr("Settings…"), #selector(showSettings))
+            add(tr("Quit Side Pad"), #selector(quitSidePad))
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY - 2), in: button)
         } else {
             togglePanel()
@@ -180,9 +205,9 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         showWorkspace()
     }
 
-    @objc private func showNotionSettings() { presentSettings(.notion) }
-    @objc private func showAISettings() { presentSettings(.ai) }
-    @objc private func showSettings() { presentSettings(nil) }
+    @objc func showNotionSettings() { presentSettings(.notion) }
+    @objc func showAISettings() { presentSettings(.ai) }
+    @objc func showSettings() { presentSettings(nil) }
 
     private func presentSettings(_ page: SettingsNavigation.Page?) {
         controller?.settings.show(page)
@@ -205,18 +230,18 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         }
         if !controller.store.documents.flushAll() {
             let alert = NSAlert()
-            alert.messageText = "A notebook could not be saved"
-            alert.informativeText = "Keep editing to copy the draft or retry the save. Quitting now will lose unsaved notebook changes."
-            alert.addButton(withTitle: "Keep Editing")
-            alert.addButton(withTitle: "Quit Without Saving")
+            alert.messageText = tr("A notebook could not be saved")
+            alert.informativeText = tr("Keep editing to copy the draft or retry the save. Quitting now will lose unsaved notebook changes.")
+            alert.addButton(withTitle: tr("Keep Editing"))
+            alert.addButton(withTitle: tr("Quit Without Saving"))
             if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
         }
         if let checkpoint = controller.threadsViewState.checkpoint, checkpoint.isDirty {
             let alert = NSAlert()
-            alert.messageText = "Discard the unsaved checkpoint for \(checkpoint.thread.title)?"
-            alert.informativeText = "Choose Keep Editing to save the checkpoint before quitting."
-            alert.addButton(withTitle: "Keep Editing")
-            alert.addButton(withTitle: "Discard Checkpoint")
+            alert.messageText = tr("Discard the unsaved checkpoint for {0}?", checkpoint.thread.title)
+            alert.informativeText = tr("Choose Keep Editing to save the checkpoint before quitting.")
+            alert.addButton(withTitle: tr("Keep Editing"))
+            alert.addButton(withTitle: tr("Discard Checkpoint"))
             guard alert.runModal() == .alertSecondButtonReturn else {
                 controller.threadsViewState.open(checkpoint.thread.id, coordinator: controller.threadsCoordinator)
                 select(.threads)
@@ -226,11 +251,11 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         }
         guard !controller.threadsViewState.drafts.isEmpty else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = "Save your Thread drafts before quitting?"
-        alert.informativeText = "Unsaved context is kept while you switch workspaces. Save it to Markdown to keep it after quitting."
-        alert.addButton(withTitle: "Save All")
-        alert.addButton(withTitle: "Keep Editing")
-        alert.addButton(withTitle: "Discard Drafts")
+        alert.messageText = tr("Save your Thread drafts before quitting?")
+        alert.informativeText = tr("Unsaved context is kept while you switch workspaces. Save it to Markdown to keep it after quitting.")
+        alert.addButton(withTitle: tr("Save All"))
+        alert.addButton(withTitle: tr("Keep Editing"))
+        alert.addButton(withTitle: tr("Discard Drafts"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
             do {

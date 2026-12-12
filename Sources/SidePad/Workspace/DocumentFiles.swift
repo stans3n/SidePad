@@ -73,6 +73,12 @@ struct PageMirror: Codable, Equatable {
     var attempts = 0
     var retryAt: Date?
     var issue: String?
+
+    // Phase II persisted the English description directly. New offline
+    // records keep a language-neutral identifier in the same optional field.
+    static let offlineCode = "notion.offline"
+    var isOffline: Bool { issue == Self.offlineCode || issue == "Offline. Changes remain on this Mac." }
+    var issueMessage: String? { isOffline ? NotionDocumentError.offline.errorDescription : issue }
 }
 
 struct NotebookRecord: Codable, Equatable {

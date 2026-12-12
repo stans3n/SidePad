@@ -75,11 +75,7 @@ enum AIResources {
     static let maximumResponseBytes = 262_144
 
     static func url(_ name: String, extension ext: String) throws -> URL {
-        // A signed .app keeps resources inside Contents/Resources, not its sealed root.
-        if let directory = Bundle.main.resourceURL,
-           let packaged = Bundle(url: directory.appendingPathComponent("SidePad_SidePad.bundle")),
-           let url = packaged.url(forResource: name, withExtension: ext) { return url }
-        guard let url = Bundle.module.url(forResource: name, withExtension: ext) else {
+        guard let url = SidePadResources.url(name, extension: ext) else {
             throw AIProviderError.missingResource("\(name).\(ext)")
         }
         return url

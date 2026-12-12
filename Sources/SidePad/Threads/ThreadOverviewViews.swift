@@ -8,9 +8,9 @@ struct TaskJourneyView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Task Journey").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(tr("Task Journey")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             if stations.isEmpty {
-                Text("Add your first task to choose what comes next.")
+                Text(tr("Add your first task to choose what comes next."))
                     .font(.caption).foregroundStyle(.secondary).padding(.vertical, 4)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -21,7 +21,7 @@ struct TaskJourneyView: View {
                 }
             }
             if !stations.isEmpty && stations.allSatisfy({ $0.kind == .lastCompleted }) {
-                Text("No open tasks. Add the next step whenever you're ready.")
+                Text(tr("No open tasks. Add the next step whenever you're ready."))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -57,13 +57,13 @@ struct TaskJourneyView: View {
                         .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(label(station.kind)): \(station.task.title). View task history")
+                .accessibilityLabel(tr("{0}: {1}. View task history", label(station.kind), station.task.title))
                 .contextMenu {
-                    Button("View History…") { openHistory(station.task.id) }
-                    if station.task.isCompleted { Button("Reopen Task") { reopen(station.task.id) } }
+                    Button(tr("View History…")) { openHistory(station.task.id) }
+                    if station.task.isCompleted { Button(tr("Reopen Task")) { reopen(station.task.id) } }
                 }
                 if let parent = station.parentTitle {
-                    Text("In \(parent)").font(PadStyle.metadata).foregroundStyle(.secondary).lineLimit(1)
+                    Text(tr("In {0}", parent)).font(PadStyle.metadata).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .padding(.top, 2).padding(.bottom, hasNext ? 10 : 2)
@@ -71,7 +71,7 @@ struct TaskJourneyView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
     private func label(_ kind: TaskJourneyStation.Kind) -> String {
-        switch kind { case .lastCompleted: "Last Completed"; case .nextUp: "Next Up"; case .afterThat: "After That" }
+        switch kind { case .lastCompleted: tr("Last Completed"); case .nextUp: tr("Next Up"); case .afterThat: tr("After That") }
     }
 }
 
@@ -86,7 +86,7 @@ struct ThreadRecentActivityView: View {
     let openHistory: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if items.isEmpty { Text("No progress events recorded yet.").font(.caption).foregroundStyle(.secondary) }
+            if items.isEmpty { Text(tr("No progress events recorded yet.")).font(.caption).foregroundStyle(.secondary) }
             ForEach(items) { item in
                 HStack(alignment: .top, spacing: 7) {
                     Image(systemName: item.symbol).font(.caption).foregroundStyle(.secondary).frame(width: 16)
@@ -95,7 +95,7 @@ struct ThreadRecentActivityView: View {
                         Text(item.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
                             .font(PadStyle.metadata).foregroundStyle(.secondary)
                         if !item.details.isEmpty {
-                            DisclosureGroup("Details") {
+                            DisclosureGroup(tr("Details")) {
                                 ForEach(item.details, id: \.self) { Text($0).font(.caption).frame(maxWidth: .infinity, alignment: .leading) }
                             }
                             .font(PadStyle.metadata).foregroundStyle(.secondary)
@@ -104,7 +104,7 @@ struct ThreadRecentActivityView: View {
                     Spacer(minLength: 0)
                 }
             }
-            Button("Open Detailed History…", action: openHistory).font(.caption).buttonStyle(.link)
+            Button(tr("Open Detailed History…"), action: openHistory).font(.caption).buttonStyle(.link)
         }
         .padding(.top, 7)
     }

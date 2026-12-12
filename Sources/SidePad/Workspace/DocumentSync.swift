@@ -176,8 +176,8 @@ extension DocumentLibrary {
             if failure == .notConnected { authenticatedBot = nil }
             var record = doc.record
             guard var state = record.mirror else { return }
-            state.issue = failure.localizedDescription
-            doc.syncError = state.issue
+            state.issue = failure == .offline ? PageMirror.offlineCode : failure.errorDescription
+            doc.syncError = state.issueMessage
             state.attempts = min(10, state.attempts + 1)
             state.retryAt = nil
             if let delay = failure.retryAfter {

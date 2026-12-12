@@ -32,34 +32,34 @@ struct MarkdownDocumentEditor: View {
                 if !readOnly {
                     Menu {
                         ForEach(minimumHeading...max(minimumHeading, 3), id: \.self) { level in
-                            Button("Heading \(level)") { handle.perform(.heading(level)) }
+                            Button(tr("Heading {0}", level)) { handle.perform(.heading(level)) }
                         }
                         Divider()
-                        Button("Bulleted list") { handle.perform(.bullet) }
-                        Button("Numbered list") { handle.perform(.number) }
-                        Button("Checklist") { handle.perform(.checklist) }
-                        Button("Toggle task (⇧⌘X)") { handle.perform(.toggleTask) }
-                        Button("Indent") { handle.perform(.indent) }
-                        Button("Outdent") { handle.perform(.outdent) }
+                        Button(tr("Bulleted list")) { handle.perform(.bullet) }
+                        Button(tr("Numbered list")) { handle.perform(.number) }
+                        Button(tr("Checklist")) { handle.perform(.checklist) }
+                        Button(tr("Toggle task (⇧⌘X)")) { handle.perform(.toggleTask) }
+                        Button(tr("Indent")) { handle.perform(.indent) }
+                        Button(tr("Outdent")) { handle.perform(.outdent) }
                         Divider()
-                        Button("Code block") { handle.perform(.codeBlock) }
+                        Button(tr("Code block")) { handle.perform(.codeBlock) }
                     } label: {
-                        Image(systemName: "textformat").padIcon("Headings, lists and code")
+                        Image(systemName: "textformat").padIcon(tr("Headings, lists and code"))
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel("Headings, lists and code")
-                    tool(.bold, "bold", "Bold (⌘B)")
-                    tool(.italic, "italic", "Italic (⌘I)")
-                    tool(.link, "link", "Insert link (⌘K)")
-                    tool(.checklist, "checklist", "Checklist")
+                    .accessibilityLabel(tr("Headings, lists and code"))
+                    tool(.bold, "bold", tr("Bold (⌘B)"))
+                    tool(.italic, "italic", tr("Italic (⌘I)"))
+                    tool(.link, "link", tr("Insert link (⌘K)"))
+                    tool(.checklist, "checklist", tr("Checklist"))
                 }
                 Spacer(minLength: 0)
                 Button { source.toggle() } label: {
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .padIcon(source ? "Show formatted text" : "Show Markdown source")
+                        .padIcon(source ? tr("Show formatted text") : tr("Show Markdown source"))
                 }
                 .buttonStyle(PadRowStyle(selected: source))
-                .accessibilityValue(source ? "Source" : "Formatted")
+                .accessibilityValue(source ? tr("Source") : tr("Formatted"))
             }
             .font(PadStyle.body)
             .padding(.horizontal, PadStyle.smallGap)

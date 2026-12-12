@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS("26.0")],
     products: [.executable(name: "SidePad", targets: ["SidePad"])],
     targets: [
-        .executableTarget(name: "SidePad", resources: [.process("Resources/AI")], linkerSettings: [
+        .executableTarget(name: "SidePad", resources: [.process("Resources/AI"), .process("Resources/zh-Hans.json")], linkerSettings: [
             .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
                           "-Xlinker", "__info_plist", "-Xlinker", "\(root)/Info.plist"])
         ]),

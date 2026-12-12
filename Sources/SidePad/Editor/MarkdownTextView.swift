@@ -100,8 +100,10 @@ final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDelegate 
     }
 
     func detach() {
+        // The hosting graph can already be in invalidate(). Publishing focus
+        // here re-enters that graph. NotebookPane.onDisappear closes the
+        // document's editing session, including its flush and review checks.
         if hasMarkedText() { unmarkText() }
-        if focused { onFocus?(false) }
         focused = false
         onFocus = nil
         onChange = nil

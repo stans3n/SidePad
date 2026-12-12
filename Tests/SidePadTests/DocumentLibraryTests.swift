@@ -259,6 +259,22 @@ struct DocumentLibraryTests {
             fake.fetchError = .offline
             await library.reconcile(doc)
             #expect(doc.record.mirror?.retryAt != nil && doc.record.mirror?.lastChecked == nil)
+            let domain = UUID().uuidString
+            let defaults = try #require(UserDefaults(suiteName: domain))
+            defer { defaults.removePersistentDomain(forName: domain) }
+            let locale = Localization(defaults: defaults)
+            let offline = try #require(doc.record.mirror)
+            var legacy = offline
+            legacy.issue = "Offline. Changes remain on this Mac."
+            for state in [offline, legacy] {
+                let restored = try JSONDecoder().decode(PageMirror.self, from: JSONEncoder().encode(state))
+                let message = try #require(restored.issueMessage)
+                locale.choice = .english
+                #expect(restored.isOffline && locale.message(message) == "Offline. Changes remain on this Mac.")
+                locale.choice = .simplifiedChinese
+                #expect(restored.isOffline && locale.message(message) == "当前离线，更改保留在此 Mac 上。")
+            }
+            #expect(doc.record.mirror == offline && offline.issue == PageMirror.offlineCode)
             fake.fetchError = nil
             fake.updateError = .rateLimited(retryAfter: 120)
             await library.reconcile(doc)

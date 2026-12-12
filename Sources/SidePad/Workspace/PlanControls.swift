@@ -10,8 +10,8 @@ struct PlanHeader: View {
             Button { calendar = true } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        Text(date == store.today ? "Today" : date == store.today.adding(1) ? "Tomorrow" :
-                             date == store.today.adding(-1) ? "Yesterday" : "Daily plan")
+                        Text(date == store.today ? tr("Today") : date == store.today.adding(1) ? tr("Tomorrow") :
+                             date == store.today.adding(-1) ? tr("Yesterday") : tr("Daily plan"))
                             .font(PadStyle.title).lineLimit(1)
                         Image(systemName: "chevron.down").font(PadStyle.metadata).foregroundStyle(.secondary)
                     }
@@ -20,29 +20,29 @@ struct PlanHeader: View {
                 }
                 .padding(.horizontal, 4).frame(minHeight: 44)
             }
-            .buttonStyle(PadRowStyle()).help("Choose a day")
+            .buttonStyle(PadRowStyle()).help(tr("Choose a day"))
             .popover(isPresented: $calendar, arrowEdge: .bottom) {
                 VStack {
-                    DatePicker("Plan date", selection: Binding(get: { date.localNoon }, set: { select(PlanDay($0)) }),
+                    DatePicker(tr("Plan date"), selection: Binding(get: { date.localNoon }, set: { select(PlanDay($0)) }),
                                displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
-                    Button("Go to Today") { select(store.today) }
+                    Button(tr("Go to Today")) { select(store.today) }
                 }.padding()
             }
             Spacer(minLength: 0)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 4) {
                     let count = store.todayPageTasks.lazy.filter { !$0.isCompleted && $0.isAction }.count
-                    Text(count == 0 ? "All done" : "\(count) remaining")
+                    Text(count == 0 ? tr("All done") : tr("{0} remaining", count))
                         .lineLimit(1).font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
-                    if date != store.today { Button("Today") { select(store.today) }.buttonStyle(.link) }
+                    if date != store.today { Button(tr("Today")) { select(store.today) }.buttonStyle(.link) }
                 }.fixedSize().padding(.trailing, 8)
                 Color.clear.frame(width: 0, height: 1)
             }.layoutPriority(-1)
             Button { select(date.adding(-1)) } label: {
-                Image(systemName: "chevron.left").padIcon("Previous day")
+                Image(systemName: "chevron.left").padIcon(tr("Previous day"))
             }.buttonStyle(PadRowStyle()).keyboardShortcut(.leftArrow, modifiers: [.command, .option])
             Button { select(date.adding(1)) } label: {
-                Image(systemName: "chevron.right").padIcon("Next day")
+                Image(systemName: "chevron.right").padIcon(tr("Next day"))
             }.buttonStyle(PadRowStyle()).keyboardShortcut(.rightArrow, modifiers: [.command, .option])
         }
     }
@@ -63,14 +63,14 @@ struct ItemScheduleSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Plan a day").font(PadStyle.title)
+            Text(tr("Plan a day")).font(PadStyle.title)
             Text(task.title).lineLimit(3)
-            DatePicker("Schedule", selection: $selected, displayedComponents: .date)
+            DatePicker(tr("Schedule"), selection: $selected, displayedComponents: .date)
                 .datePickerStyle(.graphical).labelsHidden()
             HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Schedule") { store.schedule(task.id, on: PlanDay(selected)); dismiss() }
+                Button(tr("Schedule")) { store.schedule(task.id, on: PlanDay(selected)); dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
         }.padDialog()
@@ -88,22 +88,22 @@ struct FileCaptureSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("File in a project").font(PadStyle.title)
+            Text(tr("File in a project")).font(PadStyle.title)
             Text(task.title).lineLimit(3)
-            Picker("Project", selection: $target) {
-                Text("New Thread…").tag(nil as UUID?)
+            Picker(tr("Project"), selection: $target) {
+                Text(tr("New Thread…")).tag(nil as UUID?)
                 ForEach(coordinator.threads.threads.filter { $0.status != .archived }) { thread in
                     Text(thread.title).tag(Optional(thread.id))
                 }
             }
-            if target == nil { TextField("New project name", text: $title) }
-            Text("Keeps the item’s history and moves its subtasks with it. Scheduled dates stay the same.")
+            if target == nil { TextField(tr("New project name"), text: $title) }
+            Text(tr("Keeps the item’s history and moves its subtasks with it. Scheduled dates stay the same."))
                 .font(PadStyle.secondary).foregroundStyle(.secondary)
             if let error { PadNotice(message: error) }
             HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("File in Project") {
+                Button(tr("File in Project")) {
                     do {
                         try coordinator.fileCapture(task.id, into: target, newTitle: target == nil ? title : nil)
                         dismiss()
@@ -121,11 +121,11 @@ struct PlanMoves: View {
     @State private var expanded = false
     var body: some View {
         if !entries.isEmpty {
-            DisclosureGroup("Rescheduled · \(entries.count)", isExpanded: $expanded) {
+            DisclosureGroup(tr("Rescheduled · {0}", entries.count), isExpanded: $expanded) {
                 ForEach(entries) { move in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(move.title).lineLimit(3)
-                        Text(move.to.map { "Moved to " + $0.id } ?? "Moved off this plan")
+                        Text(move.to.map { tr("Moved to {0}", $0.localNoon.display(time: .omitted)) } ?? tr("Moved off this plan"))
                             .font(PadStyle.metadata).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 3)
                 }

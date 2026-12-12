@@ -56,7 +56,7 @@ final class SettingsPresenter: NSObject, ObservableObject, NSWindowDelegate {
                 let dialog = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
                     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                     backing: .buffered, defer: false)
-                dialog.title = "SidePad Settings"
+                dialog.title = tr("SidePad Settings")
                 dialog.titleVisibility = .hidden
                 dialog.titlebarAppearsTransparent = true
                 dialog.titlebarSeparatorStyle = .none
