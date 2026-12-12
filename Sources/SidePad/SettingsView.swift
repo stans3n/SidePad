@@ -26,7 +26,7 @@ struct SettingsView: View {
 
     var body: some View {
         let compact = width < 540
-        let stacked = width < (Localization.shared.resolved == .english ? 754 : 620)
+        let stacked = width < (Localization.shared.resolved == .english ? 766 : 618)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 HStack(spacing: 8) {
@@ -34,7 +34,7 @@ struct SettingsView: View {
                     Spacer(minLength: 0)
                     LanguageControl(compact: compact)
                 }
-                categories.padding(.top, stacked ? 49 : 11)
+                categories.padding(.top, stacked ? 48 : 5)
             }
             .padding(.horizontal, PadStyle.gutter).padding(.bottom, 10)
             .background(InteractionRegion(kind: .move, began: { _ in }, changed: { _ in }, ended: { _ in }))
@@ -72,10 +72,7 @@ struct SettingsView: View {
     }
 
     private var categories: some View {
-        Picker(tr("Settings category"), selection: $navigation.page) {
-            ForEach(SettingsNavigation.Page.allCases, id: \.self) { page in Text(tr(page.rawValue)).tag(page) }
-        }
-        .labelsHidden().pickerStyle(.segmented).fixedSize()
+        SettingsCategoryPicker(page: $navigation.page)
     }
 
     private var general: some View {

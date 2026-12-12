@@ -246,4 +246,49 @@ struct AdaptiveWorkspaceTests {
             #expect(c.store.tasks.count == 1 && field.stringValue.isEmpty)
         }
     }
+
+    @Test func settingsSliderCommitsOnlyOnReleaseAndRetainsKeyboardFocus() async throws {
+        try await fixture { c, count in
+            c.settings.show(.general)
+            try await settle(c)
+            let host = try #require(c.settings.host)
+            let slider = try #require(views(SettingsSegments.self, in: host).first)
+            let window = c.window
+            #expect(slider.acceptsFirstMouse(for: nil) && slider.segmentCount == 4)
+            #expect(slider.trackingMode == .selectOne && slider.segmentDistribution == .fillEqually)
+            #expect(slider.bounds.height == 38)
+            for (i, page) in SettingsNavigation.Page.allCases.enumerated() {
+                #expect(slider.label(forSegment: i) == tr(page.rawValue))
+            }
+            @MainActor func pointer(_ type: NSEvent.EventType, _ fraction: CGFloat) throws {
+                let point = slider.convert(NSPoint(x: slider.bounds.width * fraction, y: slider.bounds.midY), to: nil)
+                let mouse = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1))
+                window.sendEvent(mouse)
+            }
+            try pointer(.leftMouseDown, 0.125)
+            try pointer(.leftMouseDragged, 0.625)
+            #expect(c.settings.navigation.page == .general)
+            try pointer(.leftMouseUp, 0.625)
+            #expect(c.settings.navigation.page == .ai)
+            try pointer(.leftMouseDown, 0.875)
+            try pointer(.leftMouseUp, 1.1)
+            #expect(c.settings.navigation.page == .ai)
+            for position in [0.125, 0.875, 0.625, 0.125, 0.375] {
+                try pointer(.leftMouseDown, position)
+                try pointer(.leftMouseUp, position)
+            }
+            try await settle(c)
+            #expect(c.settings.navigation.page == .notion && slider.selectedSegment == 1)
+            try #require(window.makeFirstResponder(slider))
+            let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124))
+            window.sendEvent(key)
+            try await settle(c)
+            #expect(c.settings.navigation.page == .ai && slider.selectedSegment == 2)
+            #expect(window.firstResponder === slider && c.settings.host === host && count() == 0)
+        }
+    }
 }
