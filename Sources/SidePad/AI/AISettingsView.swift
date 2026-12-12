@@ -55,7 +55,7 @@ struct AISettingsView: View {
                     .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
             if settings.provider != .offline {
-                Text("Submitting sends your note, extracted attachment text, project and task identifiers, titles and status. Selected or named projects include recent progress and context. Without a match, up to 50 project names and standalone tasks may be included.")
+                Text("Submitting shares your typed request, the names and extracted text of selected attachments, date and time zone with your provider. Saved projects, tasks and notebooks stay out of the request. To update an existing item by name, use the local controls. Apply changes only after reviewing the proposal.")
                     .font(PadStyle.secondary).foregroundStyle(.secondary)
                 HStack {
                     Text("Timeout")

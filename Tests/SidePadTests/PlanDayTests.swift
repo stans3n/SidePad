@@ -91,6 +91,44 @@ struct PlanDayTests {
         }
     }
 
+    @Test func migrationAndLegacyJournalUseTheSameDayIdentity() throws {
+        try fixture { workspace, coordinator, defaults in
+            let old = TaskItem(title: "Legacy", todayDate: Date(), sortOrder: 1)
+            try workspace.replaceTasks([old])
+            let previous = try JSONSerialization.jsonObject(with: JSONEncoder().encode([old]))
+            let state: [String: Any] = ["beforeThreads": [], "afterThreads": [],
+                                        "beforeTasks": previous, "afterTasks": previous]
+            let journal = ActionExecutor.recoveryURL(coordinator.threads)
+            try JSONSerialization.data(withJSONObject: state).write(to: journal)
+            let reopened = WorkspaceStore(defaults: defaults)
+            let saved = try #require(defaults.data(forKey: "SidePad.workspace.v4"))
+            #expect(String(decoding: saved, as: UTF8.self).contains("planDay"))
+            try ActionExecutor.recover(workspace: reopened, threads: coordinator.threads)
+            #expect(!FileManager.default.fileExists(atPath: journal.path))
+            #expect(reopened.tasks.first?.planDay == PlanDay())
+        }
+    }
+
+    @Test func unreviewedCaptureDoesNotSerializeWorkspaceOrSelectedProject() throws {
+        let thread = ThreadRecord(title: "Private project", currentState: "Private state")
+        let task = TaskItem(title: "Private task", sortOrder: 0, threadID: thread.id)
+        let value = try ThreadsCoordinator.captureContext(offline: false, threads: [thread], tasks: [task],
+            selection: thread.id, now: Date(), zone: .current, input: thread.title)
+        let encoded = try value.json()
+        #expect(value.threads.isEmpty && value.tasks.isEmpty && value.selectedThreadID == nil)
+        #expect(!encoded.contains("Private") && !encoded.lowercased().contains(task.id.uuidString.lowercased()))
+    }
+
+    @Test func undoDoesNotOrphanAProjectNotebook() throws {
+        try fixture { workspace, coordinator, _ in
+            let project = try coordinator.createThread(title: "Private", parentID: nil)
+            let doc = workspace.documents.document(.project(project))
+            doc.edit("A draft")
+            #expect(throws: TaskLinkError.self) { try coordinator.undo() }
+            #expect(coordinator.threads.threads.first?.id == project)
+        }
+    }
+
     @Test func missingDestinationLeavesInboxIntact() throws {
         try fixture { workspace, coordinator, _ in
             workspace.capture("https://example.org", kind: .link)

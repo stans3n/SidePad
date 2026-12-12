@@ -31,6 +31,9 @@ struct IntentV2Tests {
         let thread = ThreadRecord(title: "SidePad")
         let task = TaskItem(title: "Test", sortOrder: 0, threadID: thread.id)
         let operation = IntentOperation(operation: .changeTaskStatus, target: task.id.uuidString, taskStatus: .completed)
+        var note = task
+        note.kind = .idea
+        #expect(throws: IntentError.self) { try prepare([operation], threads: [thread], tasks: [note]) }
         let v2 = IntentPlan(schemaVersion: 2, operations: [operation])
         #expect(try IntentValidator.decode(JSONEncoder().encode(v2)) == v2)
         #expect(throws: (any Error).self) { try IntentValidator.decode(JSONEncoder().encode(IntentPlan(schemaVersion: 1, operations: [operation]))) }
