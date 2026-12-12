@@ -1,0 +1,1 @@
+7bac790911c1c8dc4de94dc07da50378f96e0ead4789dd83aa2fb10c65d6b395  .build/SidePad.app/Contents/MacOS/SidePad

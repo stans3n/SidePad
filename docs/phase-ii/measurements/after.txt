@@ -1,0 +1,17 @@
+spawn_to_demo_display_ms 876.9397735595703
+threads seconds 3.149250916671008 CPU percent 0.13466694500427587 RSS KiB 104480
+hidden seconds 3.186894916696474 CPU percent 0.024098692303168457 RSS KiB 104848
+warm_nonanimated_show_ms [9.00283333612606, 11.26920833485201, 12.415750010404736, 14.390166674274951, 15.253750025294721, 15.204666648060083, 14.02608334319666]
+captured project frame (420.0, 660.0)
+captured today frame (400.0, 518.0)
+captured today-dark frame (400.0, 518.0)
+captured narrow frame (280.0, 518.0)
+captured window-dark frame (840.0, 692.0)
+captured window-light frame (840.0, 692.0)
+window seconds 3.191572083334904 CPU percent 0.011937690581686297 RSS KiB 142752
+captured window-small frame (540.0, 472.0)
+captured inbox frame (540.0, 472.0)
+captured project-window frame (540.0, 472.0)
+captured settings frame (620.0, 644.0)
+20_local_saves_ms 21.180833340622485
+200_project_journeys_4000_tasks_ms 304.9137499765493

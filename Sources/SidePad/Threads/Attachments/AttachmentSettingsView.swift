@@ -7,80 +7,92 @@ struct AttachmentSettingsView: View {
     @State private var usingCustomDays = false
     @State private var localError: String?
     @State private var confirmingCleanup = false
+    @State private var compact = false
     private let presets = [1, 3, 7, 14, 30]
 
     var body: some View {
-        Section("Temporary copies") {
+        Section(tr("Temporary copies")) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Storage folder")
+                Text(tr("Storage folder"))
+                if !store.storagePath.isEmpty && LocalPrivacy.appearsSynced(URL(fileURLWithPath: store.storagePath)) {
+                    PadNotice(message: tr("This folder appears to sync with a cloud service. Choose a local folder for private attachments."))
+                }
                 Text(store.storagePath)
                     .font(PadStyle.secondary).foregroundStyle(.secondary).textSelection(.enabled)
                     .lineLimit(3)
-                HStack {
-                    Button("Choose Folder…") { chooseFolder() }
-                    Button("Reset to Default") { perform { try store.resetStorageLocation() } }
-                    Button("Open in Finder") { store.openStorageFolder() }
+                let layout = compact ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
+                    Button(tr("Choose Folder…")) { chooseFolder() }
+                    Button(tr("Reset to Default")) { perform { try store.resetStorageLocation() } }
+                    Button(tr("Open in Finder")) { store.openStorageFolder() }
                 }
                 .disabled(store.isImporting || store.isCaptureActive)
-                Text("New imports use this location. Existing copies remain registered in their original managed folders until expiry. Originals and Linked Resources are never removed.")
+                Text(tr("New imports use this location. Existing copies remain registered in their original managed folders until expiry. Originals and Linked Resources are never removed."))
                     .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
-            Picker("Remove copies", selection: Binding(
+            .onGeometryChange(for: Bool.self) { $0.size.width < 390 } action: { compact = $0 }
+            SettingsMenuRow(title: tr("Remove copies"), selection: Binding(
                 get: { usingCustomDays ? -1 : store.retentionDays ?? 0 },
                 set: { value in
                     usingCustomDays = value == -1
                     if value != -1 { perform { try store.setRetentionDays(value == 0 ? nil : value) } }
                 }
-            )) {
-                Text("Never").tag(0)
-                ForEach(presets, id: \.self) { day in Text("After \(day) day\(day == 1 ? "" : "s")").tag(day) }
-                Text("Custom…").tag(-1)
-            }
+            ), choices: [(0, tr("Never"))] + presets.map { day in
+                (day, tr("After {0} day{1}", day, day == 1 ? "" : "s"))
+            } + [(-1, tr("Custom…"))])
             if usingCustomDays {
                 HStack {
-                    TextField("Days (1–365)", text: $customDays)
+                    TextField(tr("Days (1–365)"), text: $customDays)
                         .frame(maxWidth: 140)
                         .onSubmit { saveCustomDays() }
-                    Text("days").foregroundStyle(.secondary)
-                    Button("Save") { saveCustomDays() }
+                    Text(tr("days")).foregroundStyle(.secondary)
+                    Button(tr("Save")) { saveCustomDays() }
                 }
             }
             HStack {
-                Button("Clean Up Now…") { confirmingCleanup = true }
+                Button(tr("Clean Up Now…")) { confirmingCleanup = true }
                     .disabled(store.isImporting || store.eligibleCleanupCount == 0)
-                Text("\(store.eligibleCleanupCount) expired copies")
+                Text(tr("{0} expired copies", store.eligibleCleanupCount))
                     .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
-            Text("Temporary copies stay local. Only bounded, redacted extracted text is sent to the selected AI provider when you submit. Images use local OCR text only.")
+            Text(tr("SidePad keeps copies in the selected folder. When you submit, the provider receives filenames and bounded, redacted extracted text. Images use local OCR."))
                 .font(PadStyle.secondary).foregroundStyle(.secondary)
             if let message = localError ?? store.errorMessage {
-                Text(message).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled)
+                Text(displayMessage(message)).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled)
             }
             if let message = store.cleanupMessage {
-                Text(message).font(PadStyle.secondary).foregroundStyle(.secondary)
+                Text(displayMessage(message)).font(PadStyle.secondary).foregroundStyle(.secondary)
             }
         }
         .onAppear {
             customDays = String(store.retentionDays ?? 7)
             usingCustomDays = store.retentionDays.map { !presets.contains($0) } ?? false
         }
-        .confirmationDialog("Remove expired temporary attachments?", isPresented: $confirmingCleanup, titleVisibility: .visible) {
-            Button("Remove \(store.eligibleCleanupCount) Expired Copies", role: .destructive) { store.cleanupNow() }
-            Button("Cancel", role: .cancel) { }
+        .confirmationDialog(tr("Remove expired temporary attachments?"), isPresented: $confirmingCleanup, titleVisibility: .visible) {
+            Button(tr("Remove {0} Expired Copies", store.eligibleCleanupCount), role: .destructive) { store.cleanupNow() }
+            Button(tr("Cancel"), role: .cancel) { }
         } message: {
-            Text("Only registered expired SidePad copies will be removed. Original files, active captures, and permanent project resources are preserved. This cannot be undone.")
+            Text(tr("Only registered expired SidePad copies will be removed. Original files, active captures, and permanent project resources are preserved. This cannot be undone."))
         }
     }
 
     private func chooseFolder() {
         let panel = NSOpenPanel()
-        panel.title = "Choose an Attachment Storage Folder"
-        panel.prompt = "Use Folder"
+        panel.title = tr("Choose an Attachment Storage Folder")
+        panel.prompt = tr("Use Folder")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        if LocalPrivacy.appearsSynced(url) {
+            let alert = NSAlert()
+            alert.messageText = tr("This folder may be synced to the cloud")
+            alert.informativeText = tr("A storage provider could copy private attachments to other devices.")
+            alert.addButton(withTitle: tr("Cancel"))
+            alert.addButton(withTitle: tr("Use Folder Anyway"))
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         perform { try store.setCustomDirectory(url) }
     }
 

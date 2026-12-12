@@ -6,111 +6,249 @@ final class ClickableWebView: WKWebView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// Progress updates invalidate just the two-point overlay, never the workspace.
+@MainActor
+final class WebLoadProgress: ObservableObject {
+    @Published var fraction = 0.0
+    @Published var generation = 0
+}
+
 @MainActor
 final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     static let initialURL = URL(string: "https://chatgpt.com/")!
-    @Published private(set) var webView: WKWebView?
+
+    @MainActor private final class Page {
+        let id: UUID
+        let siteURL: URL
+        let view: WKWebView
+        var navigation: WKNavigation?
+        var failedURL: URL?
+        var error: String?
+        var loading = false
+        var observations = [NSKeyValueObservation]()
+
+        init(id: UUID, url: URL, isolated: Bool) {
+            self.id = id
+            siteURL = url
+            view = ClickableWebView(frame: .zero, configuration: WebContent.configuration(isolated: isolated))
+            view.autoresizingMask = [.width, .height]
+        }
+
+        func discard() {
+            observations.removeAll()
+            view.navigationDelegate = nil
+            view.uiDelegate = nil
+            view.stopLoading()
+        }
+    }
+
+    @Published private var current: Page?
+    private var recent: Page?
+    private var showingWebsite = false
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+    var webView: WKWebView? { current?.view }
+    var activeID: UUID? { current?.id }
+    var retainedIDs: Set<UUID> { Set([current?.id, recent?.id].compactMap { $0 }) }
     @Published private(set) var sleepingIDs: Set<UUID> = []
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
     @Published private(set) var loadError: String?
     @Published private(set) var isLoading = false
-    private var failedURL: URL?
-    private var navigation: WKNavigation?
     private(set) var restorationURLs: [UUID: URL] = [:]
-    private(set) var activeID: UUID?
+    let progress = WebLoadProgress()
+    let icons: FaviconStore
+    private let fixtureHTML: String?
 
-    init(loadPage: Bool = true) {
+    init(loadPage: Bool = true, icons: FaviconStore? = nil, fixtureHTML: String? = nil) {
+        self.icons = icons ?? .forApplication(isolated: fixtureHTML != nil)
+        self.fixtureHTML = fixtureHTML
         super.init()
-        if loadPage { open(WebItem.chatGPTID, url: Self.initialURL) }
+        pressure.setEventHandler { [weak self] in self?.releaseInactivePages() }
+        pressure.resume()
+        if loadPage { wake(WebItem.chatGPTID, url: Self.initialURL) }
     }
+
+    deinit { pressure.cancel() }
 
     func isActive(_ id: UUID) -> Bool { !sleepingIDs.contains(id) }
     func lastURL(for item: WebItem) -> URL { restorationURLs[item.id] ?? item.url }
 
     func select(_ selection: WorkspaceSelection, store: WorkspaceStore?) {
+        showingWebsite = false
         if let previous = activeID, selection != .web(previous) {
             if let url = webView?.url { rememberURL(url, for: previous) }
             if store?.webItem(id: previous)?.autoSleepWhenInactive == true { sleep(previous) }
         }
         guard case let .web(id) = selection, let item = store?.webItem(id: id) else { return }
-        if activeID != id || webView == nil { wake(id, url: lastURL(for: item)) }
+        wake(id, url: item.url)
+    }
+
+    func releaseInactivePages() {
+        if let id = recent?.id { sleep(id) }
+        if !showingWebsite, let id = activeID { sleep(id) }
     }
 
     func sleep(_ id: UUID) {
         sleepingIDs.insert(id)
-        guard activeID == id else { return }
-        if let url = webView?.url { rememberURL(url, for: id) }
-        webView?.stopLoading()
-        webView?.navigationDelegate = nil
-        webView?.uiDelegate = nil
-        webView = nil // The SwiftUI container detaches this view; WebKit may retain its process/cache separately.
-        activeID = nil
-        navigation = nil
-        resetLoadState()
-        canGoBack = false
-        canGoForward = false
+        if recent?.id == id {
+            discard(recent)
+            recent = nil
+        }
+        if current?.id == id {
+            discard(current)
+            current = nil
+            syncControls()
+        }
+    }
+
+    private func discard(_ page: Page?) {
+        guard let page else { return }
+        if let url = page.view.url { rememberURL(url, for: page.id) }
+        page.discard()
+    }
+
+    func reconcile(_ items: [WebItem], selection: WorkspaceSelection) {
+        let ids = Set(items.map(\.id))
+        for id in retainedIDs.subtracting(ids) { sleep(id) }
+        restorationURLs = restorationURLs.filter { ids.contains($0.key) }
+        sleepingIDs.formIntersection(ids)
+        for item in items where item.autoSleepWhenInactive && selection != .web(item.id) && retainedIDs.contains(item.id) {
+            sleep(item.id)
+        }
     }
 
     func wake(_ id: UUID, url: URL) {
-        sleepingIDs.remove(id)
-        if activeID == id, webView != nil { return }
-        open(id, url: restorationURLs[id] ?? url)
+        showingWebsite = true
+        if sleepingIDs.contains(id) { sleepingIDs.remove(id) }
+        if activeID == id && current?.siteURL == url { return }
+        if let old = [current, recent].compactMap({ $0 }).first(where: { $0.id == id && $0.siteURL != url }) {
+            discard(old)
+            if old === current { current = nil } else { recent = nil }
+            restorationURLs[id] = nil
+        }
+        // Detaching a WKWebView preserves the page's form fields, scroll and
+        // history in WebKit. No DOM state is extracted or persisted.
+        if let returning = recent, returning.id == id {
+            recent = current
+            current = returning
+            syncControls()
+            return
+        }
+        if let current {
+            discard(recent)
+            recent = current
+        }
+        let page = Page(id: id, url: url, isolated: fixtureHTML != nil)
+        page.view.navigationDelegate = self
+        page.view.uiDelegate = self
+        page.observations = [page.view.observe(\.estimatedProgress) { [weak self] view, _ in
+            Task { @MainActor [weak self, weak view] in
+                guard let self, let view, view === self.webView, self.isLoading else { return }
+                self.progress.fraction = view.estimatedProgress
+            }
+        }]
+        observeNavigation(\.canGoBack, on: page)
+        observeNavigation(\.canGoForward, on: page)
+        observeNavigation(\.url, on: page)
+        current = page
+        load(restorationURLs[id] ?? url)
     }
 
-    private func open(_ id: UUID, url: URL) {
-        activeID = id
-        if webView == nil {
-            let configuration = WKWebViewConfiguration()
-            configuration.websiteDataStore = .default()
-            let view = ClickableWebView(frame: .zero, configuration: configuration)
-            view.navigationDelegate = self
-            view.uiDelegate = self
-            view.autoresizingMask = [.width, .height]
-            webView = view
-        }
-        load(url)
+    static func configuration(isolated: Bool) -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = isolated ? .nonPersistent() : .default()
+        return configuration
+    }
+
+    private func observeNavigation<T>(_ path: KeyPath<WKWebView, T>, on page: Page) {
+        page.observations.append(page.view.observe(path) { [weak self] view, _ in
+            Task { @MainActor [weak self, weak view] in
+                guard let self, let view, view === self.webView else { return }
+                self.updateNavigation(view)
+            }
+        })
     }
 
     func load(_ url: URL) {
-        resetLoadState()
-        navigation = webView?.load(URLRequest(url: url))
+        guard let page = current else { return }
+        page.error = nil
+        page.failedURL = nil
+        page.loading = false
+        if let fixtureHTML {
+            page.navigation = page.view.loadHTMLString(fixtureHTML, baseURL: nil)
+        } else {
+            page.navigation = page.view.load(URLRequest(url: url))
+        }
+        syncControls()
+        icons.refresh(page.siteURL)
     }
-    func retry(_ item: WebItem) { load(failedURL ?? lastURL(for: item)) }
-    private func resetLoadState() {
-        failedURL = nil
-        loadError = nil
-        isLoading = false
+
+    func updateSite(_ item: WebItem, selected: Bool) {
+        let retained = activeID == item.id ? current : (recent?.id == item.id ? recent : nil)
+        guard retained?.siteURL != item.url else { return }
+        if retained != nil { sleep(item.id) }
+        rememberURL(item.url, for: item.id)
+        // A changed origin must not inherit history or fields from the old URL.
+        if retained != nil && selected { wake(item.id, url: item.url) }
     }
+    func retry(_ item: WebItem) { load(current?.failedURL ?? lastURL(for: item)) }
     func rememberURL(_ url: URL, for id: UUID) {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         restorationURLs[id] = url
     }
     func goBack() { webView?.goBack() }
     func goForward() { webView?.goForward() }
-    func reload() { webView?.reload() }
+    func reload() {
+        guard let page = current else { return }
+        icons.refresh(page.siteURL)
+        page.view.reload()
+    }
+    func stop() {
+        current?.navigation = nil
+        current?.loading = false
+        webView?.stopLoading()
+        syncControls()
+    }
+
+    private func page(for view: WKWebView) -> Page? {
+        if view === current?.view { return current }
+        if view === recent?.view { return recent }
+        return nil
+    }
+
+    private func syncControls() {
+        let loading = current?.loading == true
+        if loading { progress.generation &+= 1 }
+        progress.fraction = loading ? (webView?.estimatedProgress ?? 0) : 0
+        if isLoading != loading { isLoading = loading }
+        if loadError != current?.error { loadError = current?.error }
+        updateNavigation(webView)
+    }
+
+    private func updateNavigation(_ view: WKWebView?) {
+        let back = view?.canGoBack == true, forward = view?.canGoForward == true
+        if canGoBack != back { canGoBack = back }
+        if canGoForward != forward { canGoForward = forward }
+        if let id = activeID, let url = view?.url { rememberURL(url, for: id) }
+    }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        guard webView === self.webView else { return }
-        self.navigation = navigation
-        loadError = nil
-        failedURL = nil
-        isLoading = true
+        guard let page = page(for: webView) else { return }
+        page.navigation = navigation
+        page.error = nil
+        page.failedURL = nil
+        page.loading = true
+        if page === current { syncControls() }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard webView === self.webView, navigation === self.navigation else { return }
-        resetLoadState()
-        updateNavigation(webView)
+        guard let page = page(for: webView), navigation === page.navigation else { return }
+        page.loading = false
+        page.navigation = nil
+        if page === current { syncControls() }
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        guard navigation === self.navigation else { return }
+        guard webView === self.webView, navigation === current?.navigation else { return }
         updateNavigation(webView)
-    }
-    private func updateNavigation(_ view: WKWebView) {
-        guard view === webView else { return }
-        canGoBack = view.canGoBack
-        canGoForward = view.canGoForward
-        if let id = activeID, let url = view.url { rememberURL(url, for: id) }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -120,7 +258,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         if ["http", "https", "about", "blob"].contains(scheme) {
             decisionHandler(.allow)
         } else {
-            if navigationAction.navigationType == .linkActivated,
+            if webView === self.webView, showingWebsite, fixtureHTML == nil, navigationAction.navigationType == .linkActivated,
                !["javascript", "data", "file", ""].contains(scheme) { NSWorkspace.shared.open(url) }
             decisionHandler(.cancel)
         }
@@ -128,7 +266,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil,
+        if webView === self.webView, showingWebsite, fixtureHTML == nil, navigationAction.targetFrame == nil,
            let scheme = navigationAction.request.url?.scheme?.lowercased(),
            ["http", "https"].contains(scheme) { webView.load(navigationAction.request) }
         return nil
@@ -143,28 +281,30 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     private func handleFailure(_ view: WKWebView, _ request: WKNavigation?, _ error: NSError) {
-        guard view === webView, request === navigation else { return }
-        isLoading = false
+        guard let page = page(for: view), request === page.navigation else { return }
+        page.loading = false
+        page.navigation = nil
+        defer { if page === current { syncControls() } }
         guard !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled),
               !(error.domain == "WebKitErrorDomain" && error.code == 102) else { return }
         if let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL,
-           ["http", "https"].contains(url.scheme?.lowercased() ?? "") { failedURL = url }
+           ["http", "https"].contains(url.scheme?.lowercased() ?? "") { page.failedURL = url }
         if error.domain == NSURLErrorDomain {
             switch error.code {
             case NSURLErrorNotConnectedToInternet:
-                loadError = "You’re offline. Check your internet connection and try again."
+                page.error = "You’re offline. Check your internet connection and try again."
             case NSURLErrorTimedOut:
-                loadError = "The website took too long to respond. Try again in a moment."
+                page.error = "The website took too long to respond. Try again in a moment."
             case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost:
-                loadError = "The website couldn’t be reached. Check the address and your connection."
-            default: loadError = error.localizedDescription
+                page.error = "The website couldn’t be reached. Check the address and your connection."
+            default: page.error = error.localizedDescription
             }
-        } else { loadError = error.localizedDescription }
+        } else { page.error = error.localizedDescription }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        guard webView === self.webView else { return }
-        NSLog("Side Pad web content process terminated")
+        guard let page = page(for: webView) else { return }
+        if page !== current || !showingWebsite { sleep(page.id); return }
         webView.reload()
     }
 }

@@ -3,7 +3,8 @@ import AppKit
 enum WindowGeometry {
     static let dockWidth: CGFloat = 480
     static let todayWidth: CGFloat = 390
-    static let todayMinimumHeight: CGFloat = 170
+    // Leave room for the fixed controls, grip and at least one scrollable item.
+    static let todayMinimumHeight: CGFloat = 240
     static let todaySafetyMargin: CGFloat = 12
     static let defaultWebHeightRatio: CGFloat = 0.80
     static let minimumWebHeightRatio: CGFloat = 0.40

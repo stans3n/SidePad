@@ -147,7 +147,8 @@ struct CheckpointStorageTests {
         #expect(throws: ThreadStoreError.self) { try store.addCheckpoint(threadID: original.id, note: "Will not save") }
         #expect(try String(contentsOf: file, encoding: .utf8) == external)
         try store.reload()
-        try store.addCheckpoint(threadID: original.id, note: "After review", expectedThread: #require(store.threads.first))
+        let refreshed = try #require(store.threads.first)
+        try store.addCheckpoint(threadID: original.id, note: "After review", expectedThread: refreshed)
         #expect(try String(contentsOf: file, encoding: .utf8).contains("## External\nKeep this\n"))
     }
 

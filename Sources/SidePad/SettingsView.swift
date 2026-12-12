@@ -3,7 +3,12 @@ import SwiftUI
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
-    enum Page { case general, ai, attachments }
+    enum Page: String, CaseIterable {
+        case general = "General"
+        case notion = "Notion"
+        case ai = "AI Capture"
+        case attachments = "Attachments"
+    }
     @Published var page = Page.general
 }
 
@@ -13,57 +18,127 @@ struct SettingsView: View {
     let attachments: AttachmentStore
     @ObservedObject var navigation: SettingsNavigation
 
+    @ObservedObject var presentation: WindowPresentation
+    let back: () -> Void
+    private var inline: Bool { presentation.mode == .window }
+
+    @State private var width: CGFloat = 0
+
     var body: some View {
-        TabView(selection: $navigation.page) {
-            general.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsNavigation.Page.general)
-            Form { AISettingsView(settings: aiSettings) }
-                .tabItem { Label("AI Capture", systemImage: "text.bubble") }.tag(SettingsNavigation.Page.ai)
-            Form { AttachmentSettingsView(store: attachments) }
-                .tabItem { Label("Attachments", systemImage: "paperclip") }.tag(SettingsNavigation.Page.attachments)
+        let stacked = width < (Localization.shared.resolved == .english ? 788 : 660)
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                HStack(spacing: 8) {
+                    leading
+                    Spacer(minLength: 0)
+                    LanguageControl().fixedSize()
+                }
+                categories.padding(.top, stacked ? 48 : 5)
+            }
+            .padding(.horizontal, PadStyle.gutter).padding(.bottom, 10)
+            .background(InteractionRegion(kind: .move, began: { _ in }, changed: { _ in }, ended: { _ in }))
+            content
+                .formStyle(.grouped)
+                .toggleStyle(.switch)
+                .scrollContentBackground(.hidden)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .formStyle(.grouped)
-        .frame(minWidth: 480, idealWidth: 500, minHeight: 400, idealHeight: 560)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .environment(\.locale, Localization.shared.locale)
+        .background(PadStyle.document)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch navigation.page {
+        case .general: general
+        case .notion: NotionSettings(library: store.documents)
+        case .ai: Form { AISettingsView(settings: aiSettings) }
+        case .attachments: Form { AttachmentSettingsView(store: attachments) }
+        }
+    }
+
+    private var leading: some View {
+        HStack(spacing: 8) {
+            if inline {
+                Button(action: back) {
+                    Image(systemName: "chevron.left").padIcon(tr("Back"))
+                }.buttonStyle(PadRowStyle()).keyboardShortcut("[", modifiers: .command)
+            }
+            Text(tr("Settings")).font(PadStyle.title).accessibilityAddTraits(.isHeader)
+        }
+        .padding(.leading, inline ? 0 : 74).frame(height: 48)
+    }
+
+    private var categories: some View {
+        SettingsCategoryPicker(page: $navigation.page)
     }
 
     private var general: some View {
         Form {
-            Section("Workspace") {
-                Picker("Open on launch", selection: $store.defaultPage) {
-                    Text("Today").tag(DefaultPage.today)
-                    Text("Last opened").tag(DefaultPage.lastOpened)
-                }
-                Toggle("Show completed tasks in Today", isOn: $store.showCompletedToday)
+            Section(tr("Workspace")) {
+                LaunchPresentationPicker()
+                SettingsMenuRow(title: tr("Open on launch"), selection: $store.defaultPage,
+                    choices: [(.today, tr("Today")), (.lastOpened, tr("Last opened"))])
+                Toggle(tr("Show completed tasks in Today"), isOn: $store.showCompletedToday)
             }
-            Section("Panel") {
-                Picker("Dock edge", selection: $store.side) {
-                    Text("Left").tag(DockEdge.left)
-                    Text("Right").tag(DockEdge.right)
-                }.pickerStyle(.segmented)
-                Picker("Rail width", selection: $store.railWidthPreference) {
-                    Text("Minimal").tag(RailWidthPreference.minimal)
-                    Text("Compact").tag(RailWidthPreference.compact)
-                    Text("Standard").tag(RailWidthPreference.standard)
-                }.pickerStyle(.segmented)
-                Toggle("Auto-hide when docked", isOn: $store.autoHide)
+            Section(tr("Panel")) {
+                PanelLevelToggle()
+                SettingsMenuRow(title: tr("Dock edge"), selection: $store.side,
+                    choices: [(.left, tr("Left")), (.right, tr("Right"))])
+                SettingsMenuRow(title: tr("Rail width"), selection: $store.railWidthPreference,
+                    choices: [(.minimal, tr("Minimal")), (.compact, tr("Compact")), (.standard, tr("Standard"))])
+                Toggle(tr("Auto-hide when docked"), isOn: $store.autoHide)
                 if store.autoHide {
-                    Picker("Hide panel", selection: $store.hideUntilExternalClick) {
-                        Text("After pointer leaves").tag(false)
-                        Text("On outside click").tag(true)
-                    }
+                    SettingsMenuRow(title: tr("Hide when"), selection: $store.hideUntilExternalClick,
+                        choices: [(true, tr("On outside click")), (false, tr("After pointer leaves"))])
                     if !store.hideUntilExternalClick {
-                        HStack {
-                            Slider(value: $store.hoverDelay, in: 0...1.5, step: 0.05) { Text("Hide delay") }
-                                .accessibilityValue(String(format: "%.2f seconds", store.hoverDelay))
-                            Text(String(format: "%.2f s", store.hoverDelay))
-                                .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
-                        }
+                        HideDelayControl(store: store)
                     }
                 }
             }
-            Section("Websites") {
-                Button("Reset Website Size") { store.webSize = nil; store.webHeightRatio = nil }
-                    .disabled(store.webHeightRatio == nil && store.webSize == nil)
+            Section(tr("Websites")) {
+                SettingsRow(title: tr("Website window size")) {
+                    Button(tr("Restore Defaults")) { store.webSize = nil; store.webHeightRatio = nil }
+                        .buttonStyle(.bordered)
+                        .disabled(store.webHeightRatio == nil && store.webSize == nil)
+                }
             }
+        }
+    }
+}
+
+/// Mouse tracking updates this row only. Keyboard and accessibility nudges
+/// that do not start tracking commit immediately.
+struct HideDelayControl: View {
+    @ObservedObject var store: WorkspaceStore
+    @State private var draft: Double?
+    @State private var tracking = false
+
+    private var value: Double { draft ?? store.hoverDelay }
+    private func commit() {
+        if let draft, draft != store.hoverDelay { store.hoverDelay = draft }
+        draft = nil
+        tracking = false
+    }
+
+    var body: some View {
+        HStack {
+            Slider(value: Binding(get: { value }, set: { newValue in
+                draft = newValue
+                if !tracking { commit() }
+            }), in: 0...1.5, step: 0.05) { Text(tr("Hide delay")) }
+                onEditingChanged: { active in
+                    if active { tracking = true } else { commit() }
+                }
+                .accessibilityValue(String(format: tr("%.2f seconds"), value))
+            Text(String(format: tr("%.2f s"), value))
+                .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
+        }
+        .onDisappear(perform: commit)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+            if tracking { commit() }
         }
     }
 }

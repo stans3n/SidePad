@@ -1,0 +1,8 @@
+after-edge-left-390.png 780 × 1048 px, corner alpha [0.0, 0.0, 0.0, 0.0] centre alpha 1.0
+after-edge-left-zh.png 560 × 1048 px, corner alpha [0.0, 0.0, 0.0, 0.0] centre alpha 1.0
+after-edge-left.png 560 × 1048 px, corner alpha [0.0, 0.0, 0.0, 0.0] centre alpha 1.0
+after-edge-reduced-zh.png 560 × 1048 px, corner alpha [0.0, 0.0, 0.0, 0.0] centre alpha 1.0
+after-edge-right-280.png 560 × 1048 px, corner alpha [0.0, 0.0, 0.0, 0.0] centre alpha 1.0
+after-edge-right.png 800 × 1048 px, corner alpha [0.0, 0.0, 0.0, 0.0] centre alpha 1.0
+after-edge-tasks.png 840 × 1400 px, corner alpha [0.0, 0.0, 0.0, 0.0] centre alpha 1.0
+after-floating.png 840 × 1400 px, corner alpha [0.0, 0.0, 0.0, 0.0] centre alpha 1.0

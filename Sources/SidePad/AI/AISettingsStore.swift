@@ -72,6 +72,8 @@ final class AISettingsStore: ObservableObject {
     }
 
     func refreshCredentialStatus() {
+        // A disposable workspace must not look up the regular app's Keychain item.
+        guard defaults === UserDefaults.standard else { return }
         do { apiKeyConfigured = try credentials.hasAPIKey(); if !apiKeyConfigured && provider == .deepSeek { invalidateVerification() } }
         catch { status = error.localizedDescription }
     }

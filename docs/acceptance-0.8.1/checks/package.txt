@@ -1,0 +1,66 @@
+sh scripts/build-threads-app.sh --verify-only
+[0/1] Planning build
+Building for production...
+[0/3] Write sources
+[1/3] Write swift-version--58304C5D6DBC2206.txt
+[3/4] Compiling SidePad AIProvider.swift
+[3/5] Write Objects.LinkFileList
+[4/5] Linking SidePad
+Build complete! (73.53s)
+./.build/.sidepad-stage-fnrrle32/SidePad.app: replacing existing signature
+Icons verified at ./.build/.sidepad-stage-fnrrle32/SidePad.app/Contents/Resources
+Resources verified at ./.build/.sidepad-stage-fnrrle32/SidePad.app/Contents/Resources/SidePad_SidePad.bundle/zh-Hans.json
+Icons verified at ./.build/.sidepad-stage-fnrrle32/Moved/SidePad.app/Contents/Resources
+Resources verified at ./.build/.sidepad-stage-fnrrle32/Moved/SidePad.app/Contents/Resources/SidePad_SidePad.bundle/zh-Hans.json
+
+sh scripts/build-threads-app.sh
+[0/1] Planning build
+Building for production...
+[0/2] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (0.26s)
+./.build/.sidepad-stage-0loslyuy/SidePad.app: replacing existing signature
+No errors detected in compressed data of ./.build/SidePad-Archives/20261213-064424-060939/0-SidePad.zip.
+Icons verified at ./.build/.sidepad-stage-0loslyuy/SidePad.app/Contents/Resources
+Resources verified at ./.build/.sidepad-stage-0loslyuy/SidePad.app/Contents/Resources/SidePad_SidePad.bundle/zh-Hans.json
+Icons verified at ./.build/.sidepad-stage-0loslyuy/Moved/SidePad.app/Contents/Resources
+Resources verified at ./.build/.sidepad-stage-0loslyuy/Moved/SidePad.app/Contents/Resources/SidePad_SidePad.bundle/zh-Hans.json
+Archived ./.build/SidePad.app at ./.build/SidePad-Archives/20261213-064424-060939/0-SidePad.zip
+./.build/SidePad.app
+
+Installed bundle, ad hoc signature and archive verification
+Main 0.8.1 (11), archived .build/SidePad-Archives/20261213-064424-060939/0-SidePad.zip
+.build/SidePad.app/Contents/Info.plist: OK
+CFBundleDisplayName = SidePad
+CFBundleIdentifier = local.SidePad
+CFBundleShortVersionString = 0.8.1
+CFBundleVersion = 11
+CFBundleIconFile = SidePad.icns
+LSUIElement = true
+.build/SidePad.app/Contents/MacOS/SidePad: Mach-O 64-bit executable arm64
+.build/SidePad.app: valid on disk
+.build/SidePad.app: satisfies its Designated Requirement
+Identifier=local.SidePad
+Format=app bundle with Mach-O thin (arm64)
+Signature=adhoc
+TeamIdentifier=not set
+Icons verified at ./.build/SidePad.app/Contents/Resources
+Resources verified at ./.build/SidePad.app/Contents/Resources/SidePad_SidePad.bundle/zh-Hans.json
+Existing app bundles under .build
+.build/Adaptive-Glass-20261212/SidePad Threads V2 Demo.app  local.SidePad.ThreadsV2Demo
+.build/SidePad.app  local.SidePad
+.build/SidePad Threads V2 Demo.app  local.SidePad.ThreadsV2Demo
+.build/ui-review/original/.build/SidePad Threads V2 Demo.app  local.SidePad.ThreadsV2Demo
+.build/ui-review/before/.build/SidePad Threads V2 Demo.app  local.SidePad.UXbefore1797061633
+.build/ui-review/after/.build/SidePad Threads V2 Demo.app  local.SidePad.UXafter1797063272
+.build/portfolio-verification/demo/SidePad Portfolio Demo.app  local.SidePad.PortfolioDemo.WorkspaceReview
+Archived 0.8.0 (10)
+No errors detected in compressed data of .build/SidePad-Archives/20261213-064424-060939/0-SidePad.zip.
+0.8.0
+10
+Archived binary SHA256 7bac790911c1c8dc4de94dc07da50378f96e0ead4789dd83aa2fb10c65d6b395
+Archive matches initial SHA-256.
+No errors detected in compressed data of .build/SidePad-0.8.1-11-arm64.zip.
+02880940af3b18cc9228f9df448ced69b7ab8d858d6e880f2f24b3e3ef142bb4  .build/SidePad.app/Contents/MacOS/SidePad
+9d6c34292178017cea6047d2129560a83bdc26393f4c006801c11ace764c758e  .build/SidePad-0.8.1-11-arm64.zip
+13a05f83b2aad9cc88febe6053ce5b5dac59eab62f3cc39351cfe96c773c63b7  .build/SidePad-Archives/20261213-064424-060939/0-SidePad.zip
+Release ZIP matches the signed executable.

@@ -36,12 +36,14 @@ enum ActionExecutor {
         let current = try canonical(threads.threads)
         let beforeMatches = current == journal.beforeThreads
         let afterMatches = current == journal.afterThreads
-        let tasksBefore = workspace.tasks == journal.beforeTasks, tasksAfter = workspace.tasks == journal.afterTasks
+        let currentTasks = WorkspaceStore.withPlanDays(workspace.tasks)
+        let tasksBefore = currentTasks == WorkspaceStore.withPlanDays(journal.beforeTasks)
+        let tasksAfter = currentTasks == WorkspaceStore.withPlanDays(journal.afterTasks)
         guard (beforeMatches || afterMatches) && (tasksBefore || tasksAfter) else { throw ThreadStoreError.recoveryRequired(url.path) }
         if !(afterMatches && tasksAfter) {
             // No completed two-store commit exists: restore the approved batch's original state.
             if !beforeMatches { try threads.commit(before, allowActivityRemoval: true) }
-            if !tasksBefore { try workspace.replaceTasks(journal.beforeTasks) }
+            if !tasksBefore { try workspace.replaceTasks(WorkspaceStore.withPlanDays(journal.beforeTasks)) }
         }
         try FileManager.default.removeItem(at: url)
     }
@@ -118,6 +120,14 @@ final class ThreadsCoordinator: ObservableObject {
         await parseCapture(text, attachments: [], legacyOffline: true)
     }
 
+    /// Provider requests carry only the deliberate submission and calendar
+    /// context. Reference resolution with library metadata stays on this Mac.
+    static func captureContext(offline: Bool, threads: [ThreadRecord], tasks: [TaskItem], selection: UUID?,
+                               now: Date, zone: TimeZone, input: String) throws -> IntentInputContext {
+        try IntentInputContext(threads: offline ? threads : [], tasks: offline ? tasks : [],
+                               selectedThreadID: offline ? selection : nil, now: now, timeZone: zone, input: input)
+    }
+
     private func parseCapture(_ text: String, attachments: [AIInputAttachment], legacyOffline: Bool) async -> Bool {
         guard !isLoading else { return false }
         errorMessage = nil; feedback = nil; discardPending()
@@ -131,7 +141,8 @@ final class ThreadsCoordinator: ObservableObject {
             let beforeThreads = threads.threads; let beforeTasks = workspace.tasks
             let selection = selectedThreadID
             let now = Date(); let timeZone = TimeZone.current
-            let context = try IntentInputContext(threads: beforeThreads, tasks: beforeTasks, selectedThreadID: selection, now: now, timeZone: timeZone, input: text)
+            let context = try Self.captureContext(offline: legacyOffline, threads: beforeThreads, tasks: beforeTasks,
+                                                  selection: selection, now: now, zone: timeZone, input: text)
             let provider: any AIProvider = legacyOffline ? OfflineIntentParser() : try settings.makeProvider()
             let request = AIParseRequest(input: text, contextJSON: try context.json(), now: now, timeZone: timeZone, attachments: attachments)
             let parser = IntentParserService(provider: provider)
@@ -198,6 +209,33 @@ final class ThreadsCoordinator: ObservableObject {
         return prepared.createdThreadIDs[0]
     }
 
+    /// Filing a capture and creating its destination share the existing undo
+    /// and crash-recovery journal. Never copy the text into a second task.
+    @discardableResult
+    func fileCapture(_ itemID: UUID, into existing: UUID? = nil, newTitle: String? = nil) throws -> UUID {
+        var batch: PreparedIntent
+        let target: UUID
+        if let title = newTitle {
+            let op = IntentOperation(operation: .createThread, ref: "temp:inbox", title: title)
+            batch = try IntentValidator.prepare(IntentPlan(operations: [op]), threads: threads.threads,
+                                                 tasks: workspace.tasks, selectedThreadID: nil)
+            guard let id = batch.createdThreadIDs.first else { throw IntentError.stale }
+            target = id
+        } else {
+            guard let id = existing, threads.threads.contains(where: { $0.id == id && $0.status != .archived })
+            else { throw IntentError.stale }
+            target = id
+            batch = PreparedIntent(beforeThreads: threads.threads, afterThreads: threads.threads,
+                beforeTasks: workspace.tasks, afterTasks: workspace.tasks, requiresConfirmation: true,
+                summary: "File in project", createdThreadIDs: [])
+        }
+        batch.afterTasks = try workspace.tasksLinking(itemID, to: target, parentTaskID: nil)
+        guard let index = batch.afterTasks.firstIndex(where: { $0.id == itemID }) else { throw IntentError.stale }
+        batch.afterTasks[index].filed = true
+        try execute(batch, confirmed: true)
+        return target
+    }
+
     @discardableResult
     func addTask(title: String, threadID: UUID?, parentTaskID: UUID? = nil, dueDate: Date? = nil, priority: Int? = nil) throws -> UUID {
         let due = dueDate.map { IntentDueDate(date: IntentValidator.localDate($0, timeZone: .current), timeZone: TimeZone.current.identifier) }
@@ -212,6 +250,16 @@ final class ThreadsCoordinator: ObservableObject {
     func undo() throws {
         guard let previous = undoStack.last else { return }
         guard ActionExecutor.sameThreads(threads.threads, previous.afterThreads), workspace.tasks == previous.afterTasks else { throw IntentError.stale }
+        for id in previous.createdThreadIDs {
+            let library = workspace.documents
+            let doc = library.document(.project(id))
+            let resources = try ResumeResources(directory: library.files.directory, project: id)
+            try doc.verify()
+            guard !doc.dirty, doc.record.modified == nil, doc.record.mirror == nil, resources.items.isEmpty,
+                  !library.settings.grants.contains(where: { $0.document == doc.id }) else {
+                throw TaskLinkError.invalid("This project now has a notebook or workspace resources. Keep or archive it to preserve them.")
+            }
+        }
         // commit also checks the actual files, so Undo cannot erase a later external edit.
         let reversal = PreparedIntent(beforeThreads: previous.afterThreads, afterThreads: previous.beforeThreads,
             beforeTasks: previous.afterTasks, afterTasks: previous.beforeTasks, requiresConfirmation: false,

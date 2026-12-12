@@ -95,6 +95,18 @@ struct ThreadStorageTests {
         #expect(ThreadStore(directory: directory).threads == [parent])
     }
 
+    @Test func absentDirectoryKeepsIdentityWhenFoundationResolvesTempAlias() throws {
+        let root = URL(fileURLWithPath: "/private/tmp").appendingPathComponent("sidepad-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent("Space Demo")
+        let store = ThreadStore(directory: directory)
+        var record = ThreadRecord(title: "Initial save", createdAt: date)
+        try store.save(record)
+        record.notes = "Second save"
+        try store.save(record)
+        #expect(ThreadStore(directory: directory).threads.first?.notes == record.notes)
+    }
+
     @Test func externalChangesConflictThenExplicitReloadPreservesEditedContent() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

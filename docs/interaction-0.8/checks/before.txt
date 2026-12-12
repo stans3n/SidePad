@@ -1,0 +1,70 @@
+Version 26.7.3 (Build 25G342)
+Build: release
+tasks-empty-inbox frame (900.0, 720.0) content (900.0, 720.0)
+tasks frame (900.0, 720.0) content (900.0, 720.0)
+Inbox popup bounds (0.0, 0.0, 36.0, 36.0) items ["Task", "Note", "Idea", "Link", "Unsorted"]
+Field Add to Today at (252.0, 507.0, 620.0, 16.0), text x 254.0
+Field Add to Inbox at (252.0, 309.0, 620.0, 16.0), text x 254.0
+Sidebar keyboard shortcut true preference false
+collapsed frame (900.0, 720.0) content (900.0, 720.0)
+tasks-wide frame (1280.0, 850.0) content (1280.0, 850.0)
+today-wide frame (1280.0, 850.0) content (1280.0, 850.0)
+today-small frame (540.0, 440.0) content (540.0, 440.0)
+today frame (900.0, 720.0) content (900.0, 720.0)
+threads frame (900.0, 720.0) content (900.0, 720.0)
+project-wide frame (1280.0, 850.0) content (1280.0, 850.0)
+project frame (900.0, 720.0) content (900.0, 720.0)
+project-small frame (540.0, 440.0) content (540.0, 440.0)
+website frame (900.0, 720.0) content (900.0, 720.0)
+website-edge frame (480.0, 1068.0) content (480.0, 1068.0)
+website-zh frame (900.0, 720.0) content (900.0, 720.0)
+sleeping frame (900.0, 720.0) content (900.0, 720.0)
+Settings menu key true inline true
+settings-inline frame (900.0, 720.0) content (900.0, 720.0)
+categories segmented control focus true, right arrow selected 1, navigation notion
+categories-keyboard frame (900.0, 720.0) content (900.0, 720.0)
+categories-start frame (900.0, 720.0) content (900.0, 720.0)
+categories-click frame (900.0, 720.0) content (900.0, 720.0)
+categories original slider selected General on release
+categories-rapid frame (900.0, 720.0) content (900.0, 720.0)
+categories six rapid changes, final Notion, same host
+settings-inline-wide frame (1280.0, 850.0) content (1280.0, 850.0)
+settings-inline-small frame (540.0, 440.0) content (540.0, 440.0)
+settings-inline-zh-small frame (540.0, 440.0) content (540.0, 440.0)
+settings-inline-zh-dark frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh segmented control focus true, right arrow selected 1, navigation notion
+categories-zh-keyboard frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh-start frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh-click frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh original slider selected General on release
+categories-zh-rapid frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh six rapid changes, final Notion, same host
+categories-reduced-zh segmented control focus true, right arrow selected 1, navigation notion
+categories-reduced-zh-keyboard frame (900.0, 720.0) content (900.0, 720.0)
+categories-reduced-zh-start frame (900.0, 720.0) content (900.0, 720.0)
+categories-reduced-zh-click frame (900.0, 720.0) content (900.0, 720.0)
+categories-reduced-zh original slider selected General on release
+categories-reduced-zh-rapid frame (900.0, 720.0) content (900.0, 720.0)
+categories-reduced-zh six rapid changes, final Notion, same host
+settings-ai-zh frame (900.0, 720.0) content (900.0, 720.0)
+Back shortcut true, settings still up false
+Language change and Settings preserved notebook, selection, undo manager and focus
+today-zh-dark frame (900.0, 720.0) content (900.0, 720.0)
+tasks-zh-dark frame (900.0, 720.0) content (900.0, 720.0)
+Title empty space hit the drag region. Double click zoom changed frame true
+project-zh-dark frame (900.0, 720.0) content (900.0, 720.0)
+Native full screen entered. Edge transfer completed on exit, same workspace host
+edge-right frame (400.0, 524.0) content (400.0, 524.0)
+edge-left frame (280.0, 524.0) content (280.0, 524.0)
+edge-left-zh frame (280.0, 524.0) content (280.0, 524.0)
+edge-reduced-zh frame (280.0, 524.0) content (280.0, 524.0)
+edge-left-390 frame (390.0, 524.0) content (390.0, 524.0)
+edge-right-280 frame (280.0, 524.0) content (280.0, 524.0)
+edge-tasks frame (420.0, 700.0) content (420.0, 700.0)
+floating frame (420.0, 700.0) content (420.0, 700.0)
+settings frame (620.0, 560.0) content (620.0, 560.0)
+settings-small frame (480.0, 400.0) content (480.0, 400.0)
+settings-small-zh frame (480.0, 400.0) content (480.0, 400.0)
+settings-zh frame (620.0, 560.0) content (620.0, 560.0)
+Settings transferred with same host and category
+No grants or jobs

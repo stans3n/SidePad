@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>SidePad 0.8 · 前后截图</title>
+<style>
+:root{--bg:#f4f5f3;--ink:#172327;--muted:#526369;--line:#cdd5d4;--accent:#07675e}
+@media(prefers-color-scheme:dark){:root{--bg:#11171a;--ink:#eff1ef;--muted:#b0bdbf;--line:#384449;--accent:#79d7c9}}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);margin:0;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(1460px,92%);margin:auto;padding:32px 0 60px}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(28px,3vw,42px);letter-spacing:-.04em}h2{font-size:22px}
+p,small,figcaption{color:var(--muted)}small,b{font-size:13px;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-underline-offset:4px}a:hover{text-decoration:underline}
+nav,.row{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
+nav{margin:20px 0 24px;gap:8px}
+nav a{padding:5px 12px;border:1px solid var(--line);border-radius:18px;font-size:14px;text-decoration:none}
+nav a:hover{background:var(--accent);color:var(--bg);text-decoration:none}
+section{padding:24px 0 40px;border-top:1px solid var(--line);scroll-margin-top:4px}
+.row>a:first-of-type{margin-left:auto}.row a{font-size:13px}section b,figure+figure figcaption{color:var(--accent)}
+section p{margin:4px 0 14px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:clamp(14px,2.2vw,44px)}
+figcaption{margin-bottom:8px;font-size:14px;text-align:center;font-weight:600}
+figure{min-width:0}figure a{display:block;width:fit-content;max-width:100%;margin:auto;line-height:0;cursor:zoom-in}
+img{height:auto;max-width:100%;max-height:78vh;object-fit:contain;filter:drop-shadow(0 6px 9px #06142018)}
+@media(max-width:720px){.pair{grid-template-columns:1fr;gap:24px}main{padding-top:20px}h2{font-size:19px}.row{gap:8px}}
+</style>
+<main id="top">
+<header>
+<div class="row"><small>SidePad　/　macOS 26.7.3　/　2026.12.13</small><a href="checks/after.txt">交互记录</a><a href="checks/tests.txt">回归结果</a></div>
+<h1>SidePad 0.8 · 前后截图</h1>
+<p>13 组原生窗口截图，均来自本机 Release 隔离样例。两版采用相同窗口尺寸。点击截图可查看 2× 原图。</p>
+<nav aria-label="按场景跳转">
+<a href="#collapsed">侧栏完全隐藏</a>
+<a href="#tasks">常驻侧栏</a>
+<a href="#today-small">窄窗中的今天</a>
+<a href="#settings-inline-zh-dark">内嵌设置</a>
+<a href="#settings-inline-small">窄窗中的设置</a>
+<a href="#settings-small-zh">独立设置窗</a>
+<a href="#website">普通窗中的网页</a>
+<a href="#website-edge">贴边网页</a>
+<a href="#edge-right">右贴边</a>
+<a href="#edge-left-zh">左贴边</a>
+<a href="#floating">浮动面板</a>
+<a href="#today">日程和笔记</a>
+<a href="#project-wide">宽窗中的项目</a>
+</nav></header>
+<section id="collapsed">
+<div class="row"><b>01</b><h2>侧栏完全隐藏</h2><small>900 × 720 pt</small><a href="screenshots/after-peek.png">临时浮出 ↗</a><a href="#top">目录 ↑</a></div>
+<p>任务页可以使用全部宽度，红黄绿右侧仍可切回常驻。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-collapsed.png"><img src="screenshots/before-collapsed.png" width="900" height="720" loading="lazy" alt="侧栏完全隐藏 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-collapsed.png"><img src="screenshots/after-collapsed.png" width="900" height="720" loading="lazy" alt="侧栏完全隐藏 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="tasks">
+<div class="row"><b>02</b><h2>常驻侧栏</h2><small>900 × 720 pt</small><a href="screenshots/after-project-hidden.png">选择项目后 ↗</a><a href="#top">目录 ↑</a></div>
+<p>停靠、添加、设置固定在底部，和面板中的操作对齐。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-tasks.png"><img src="screenshots/before-tasks.png" width="900" height="720" loading="lazy" alt="常驻侧栏 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-tasks.png"><img src="screenshots/after-tasks.png" width="900" height="720" loading="lazy" alt="常驻侧栏 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="today-small">
+<div class="row"><b>03</b><h2>窄窗中的今天</h2><small>540 × 440 pt</small><a href="screenshots/after-reopened.png">重启后 ↗</a><a href="#top">目录 ↑</a></div>
+<p>保留完整侧栏，日程和笔记在右侧按单列排列。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-today-small.png"><img src="screenshots/before-today-small.png" width="540" height="440" loading="lazy" alt="窄窗中的今天 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-today-small.png"><img src="screenshots/after-today-small.png" width="540" height="440" loading="lazy" alt="窄窗中的今天 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="settings-inline-zh-dark">
+<div class="row"><b>04</b><h2>内嵌设置</h2><small>900 × 720 pt</small><a href="screenshots/after-settings-zh-delay.png">自动隐藏延时 ↗</a><a href="#top">目录 ↑</a></div>
+<p>选中分类使用静态胶囊，语言与启动菜单展示当前值和单个下箭头。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-settings-inline-zh-dark.png"><img src="screenshots/before-settings-inline-zh-dark.png" width="900" height="720" loading="lazy" alt="内嵌设置 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-settings-inline-zh-dark.png"><img src="screenshots/after-settings-inline-zh-dark.png" width="900" height="720" loading="lazy" alt="内嵌设置 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="settings-inline-small">
+<div class="row"><b>05</b><h2>窄窗中的设置</h2><small>540 × 440 pt</small><a href="screenshots/after-settings-system-small.png">跟随系统 ↗</a><a href="#top">目录 ↑</a></div>
+<p>分类整组换行，右上角仍显示语言文字。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-settings-inline-small.png"><img src="screenshots/before-settings-inline-small.png" width="540" height="440" loading="lazy" alt="窄窗中的设置 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-settings-inline-small.png"><img src="screenshots/after-settings-inline-small.png" width="540" height="440" loading="lazy" alt="窄窗中的设置 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="settings-small-zh">
+<div class="row"><b>06</b><h2>独立设置窗</h2><small>480 × 400 pt</small><a href="screenshots/after-categories-keyboard.png">键盘焦点 ↗</a><a href="#top">目录 ↑</a></div>
+<p>贴边和浮动面板共用独立设置窗，表单可纵向滚动。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-settings-small-zh.png"><img src="screenshots/before-settings-small-zh.png" width="480" height="400" loading="lazy" alt="独立设置窗 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-settings-small-zh.png"><img src="screenshots/after-settings-small-zh.png" width="480" height="400" loading="lazy" alt="独立设置窗 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="website">
+<div class="row"><b>07</b><h2>普通窗中的网页</h2><small>900 × 720 pt</small><a href="screenshots/after-website-peek.png">网站上方浮出侧栏 ↗</a><a href="#top">目录 ↑</a></div>
+<p>移除了 44 pt 的站名行。图中深绿色导航属于离线测试网页，首行链接可点击。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-website.png"><img src="screenshots/before-website.png" width="900" height="720" loading="lazy" alt="普通窗中的网页 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-website.png"><img src="screenshots/after-website.png" width="900" height="720" loading="lazy" alt="普通窗中的网页 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="website-edge">
+<div class="row"><b>08</b><h2>贴边网页</h2><small>480 × 1068 pt</small><a href="screenshots/after-website-floating.png">同一网页转为浮窗 ↗</a><a href="#top">目录 ↑</a></div>
+<p>网页从正文顶端开始。右图保留了点击首行和向输入框写入中英文的结果。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-website-edge.png"><img src="screenshots/before-website-edge.png" width="480" height="1068" loading="lazy" alt="贴边网页 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-website-edge.png"><img src="screenshots/after-website-edge.png" width="480" height="1068" loading="lazy" alt="贴边网页 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="edge-right">
+<div class="row"><b>09</b><h2>右贴边</h2><small>400 × 524 pt</small><a href="screenshots/after-rail-many.png">滚动 16 个网站 ↗</a><a href="#top">目录 ↑</a></div>
+<p>隐藏箭头与图钉位于顶部，展开按钮移至加号上方。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-edge-right.png"><img src="screenshots/before-edge-right.png" width="400" height="524" loading="lazy" alt="右贴边 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-edge-right.png"><img src="screenshots/after-edge-right.png" width="400" height="524" loading="lazy" alt="右贴边 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="edge-left-zh">
+<div class="row"><b>10</b><h2>左贴边</h2><small>280 × 524 pt</small><a href="screenshots/after-edge-reduced-zh.png">降低透明度与减弱动态效果 ↗</a><a href="#top">目录 ↑</a></div>
+<p>右侧图标栏保留同样的顺序。短横柄用于拖离面板。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-edge-left-zh.png"><img src="screenshots/before-edge-left-zh.png" width="280" height="524" loading="lazy" alt="左贴边 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-edge-left-zh.png"><img src="screenshots/after-edge-left-zh.png" width="280" height="524" loading="lazy" alt="左贴边 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="floating">
+<div class="row"><b>11</b><h2>浮动面板</h2><small>420 × 700 pt</small><a href="screenshots/after-website-floating.png">浮动网页 ↗</a><a href="#top">目录 ↑</a></div>
+<p>浮动时保持固定。通过左图和右图可对照底部三项的顺序。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-floating.png"><img src="screenshots/before-floating.png" width="420" height="700" loading="lazy" alt="浮动面板 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-floating.png"><img src="screenshots/after-floating.png" width="420" height="700" loading="lazy" alt="浮动面板 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="today">
+<div class="row"><b>12</b><h2>日程和笔记</h2><small>900 × 720 pt</small><a href="screenshots/after-today-small.png">同页窄窗 ↗</a><a href="#top">目录 ↑</a></div>
+<p>正文空间充足时，任务与笔记并排显示。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-today.png"><img src="screenshots/before-today.png" width="900" height="720" loading="lazy" alt="日程和笔记 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-today.png"><img src="screenshots/after-today.png" width="900" height="720" loading="lazy" alt="日程和笔记 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<section id="project-wide">
+<div class="row"><b>13</b><h2>宽窗中的项目</h2><small>1280 × 850 pt</small><a href="screenshots/after-project-hidden.png">完全隐藏侧栏的项目页 ↗</a><a href="#top">目录 ↑</a></div>
+<p>保留项目浏览、进度、下一步、历史与交接入口。</p><div class="pair">
+<figure><figcaption>修改前　0.7.2 (9)</figcaption><a href="screenshots/before-project-wide.png"><img src="screenshots/before-project-wide.png" width="1280" height="850" loading="lazy" alt="宽窗中的项目 · 修改前　0.7.2 (9)"></a></figure>
+<figure><figcaption>修改后　0.8.0 (10)</figcaption><a href="screenshots/after-project-wide.png"><img src="screenshots/after-project-wide.png" width="1280" height="850" loading="lazy" alt="宽窗中的项目 · 修改后　0.8.0 (10)"></a></figure>
+</div></section>
+<footer>基线源码 c56097a　·　应用源码 9cd4b70　·　<a href="checks/package.txt">版本与签名校验</a></footer></main></html>

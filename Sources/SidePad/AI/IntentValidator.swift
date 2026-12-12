@@ -242,6 +242,7 @@ enum IntentValidator {
                 guard let index = updatedTasks.firstIndex(where: { $0.id == id }) else { throw IntentError.invalid("Target task not found.") }
                 guard changedTaskIDs.insert(id).inserted else { throw IntentError.invalid("A task may change status only once in a batch.") }
                 let original = updatedTasks[index]
+                guard original.isAction else { throw IntentError.invalid("Convert this item to a task before changing its status.") }
                 guard original.isCompleted != status.isCompleted else { throw IntentError.invalid("‘\(original.title)’ is already \(status.rawValue). No change is needed.") }
                 if let owner = original.threadID { _ = try thread(owner.uuidString) }
                 updatedTasks[index].isCompleted = status.isCompleted

@@ -4,28 +4,25 @@ struct TaskJourneyView: View {
     let stations: [TaskJourneyStation]
     let openHistory: (UUID) -> Void
     let reopen: (UUID) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Task Journey").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(tr("Task Journey")).font(PadStyle.heading).foregroundStyle(.secondary)
             if stations.isEmpty {
-                Text("Add your first task to choose what comes next.")
-                    .font(.caption).foregroundStyle(.secondary).padding(.vertical, 4)
+                Text(tr("Add your first task to choose what comes next."))
+                    .font(PadStyle.secondary).foregroundStyle(.secondary).padding(.vertical, 4)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(stations.enumerated()), id: \.element.id) { index, station in
                         stationRow(station, hasNext: index < stations.count - 1)
-                            .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 3)))
                     }
                 }
             }
             if !stations.isEmpty && stations.allSatisfy({ $0.kind == .lastCompleted }) {
-                Text("No open tasks. Add the next step whenever you're ready.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(tr("No open tasks. Add the next step whenever you're ready."))
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
         }
-        .animation(PadMotion.selection.animation(reduced: reduceMotion), value: stations.map(\.id))
     }
 
     private func stationRow(_ station: TaskJourneyStation, hasNext: Bool) -> some View {
@@ -44,7 +41,7 @@ struct TaskJourneyView: View {
             .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(label(station.kind)).font(.system(size: 10, weight: .medium))
+                    Text(label(station.kind)).font(PadStyle.secondary.weight(.medium))
                     if let date = station.completedAt {
                         Text(date, format: .dateTime.month(.abbreviated).day()).font(PadStyle.metadata)
                     }
@@ -52,18 +49,18 @@ struct TaskJourneyView: View {
                 .foregroundStyle(.secondary)
                 Button { openHistory(station.task.id) } label: {
                     Text(station.task.title)
-                        .font(.system(size: 12, weight: station.kind == .nextUp ? .semibold : .regular))
+                        .font(PadStyle.body.weight(station.kind == .nextUp ? .semibold : .regular))
                         .foregroundStyle(station.kind == .nextUp ? .primary : .secondary)
                         .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(label(station.kind)): \(station.task.title). View task history")
+                .accessibilityLabel(tr("{0}: {1}. View task history", label(station.kind), station.task.title))
                 .contextMenu {
-                    Button("View History…") { openHistory(station.task.id) }
-                    if station.task.isCompleted { Button("Reopen Task") { reopen(station.task.id) } }
+                    Button(tr("View History…")) { openHistory(station.task.id) }
+                    if station.task.isCompleted { Button(tr("Reopen Task")) { reopen(station.task.id) } }
                 }
                 if let parent = station.parentTitle {
-                    Text("In \(parent)").font(PadStyle.metadata).foregroundStyle(.secondary).lineLimit(1)
+                    Text(tr("In {0}", parent)).font(PadStyle.metadata).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .padding(.top, 2).padding(.bottom, hasNext ? 10 : 2)
@@ -71,7 +68,7 @@ struct TaskJourneyView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
     private func label(_ kind: TaskJourneyStation.Kind) -> String {
-        switch kind { case .lastCompleted: "Last Completed"; case .nextUp: "Next Up"; case .afterThat: "After That" }
+        switch kind { case .lastCompleted: tr("Last Completed"); case .nextUp: tr("Next Up"); case .afterThat: tr("After That") }
     }
 }
 
@@ -86,17 +83,17 @@ struct ThreadRecentActivityView: View {
     let openHistory: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if items.isEmpty { Text("No progress events recorded yet.").font(.caption).foregroundStyle(.secondary) }
+            if items.isEmpty { Text(tr("No progress events recorded yet.")).font(PadStyle.secondary).foregroundStyle(.secondary) }
             ForEach(items) { item in
                 HStack(alignment: .top, spacing: 7) {
-                    Image(systemName: item.symbol).font(.caption).foregroundStyle(.secondary).frame(width: 16)
+                    Image(systemName: item.symbol).font(PadStyle.secondary).foregroundStyle(.secondary).frame(width: 16)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.caption).lineLimit(2)
+                        Text(item.title).font(PadStyle.secondary).lineLimit(2)
                         Text(item.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
                             .font(PadStyle.metadata).foregroundStyle(.secondary)
                         if !item.details.isEmpty {
-                            DisclosureGroup("Details") {
-                                ForEach(item.details, id: \.self) { Text($0).font(.caption).frame(maxWidth: .infinity, alignment: .leading) }
+                            DisclosureGroup(tr("Details")) {
+                                ForEach(item.details, id: \.self) { Text($0).font(PadStyle.secondary).frame(maxWidth: .infinity, alignment: .leading) }
                             }
                             .font(PadStyle.metadata).foregroundStyle(.secondary)
                         }
@@ -104,7 +101,7 @@ struct ThreadRecentActivityView: View {
                     Spacer(minLength: 0)
                 }
             }
-            Button("Open Detailed History…", action: openHistory).font(.caption).buttonStyle(.link)
+            Button(tr("Open Detailed History…"), action: openHistory).font(PadStyle.secondary).buttonStyle(.link)
         }
         .padding(.top, 7)
     }

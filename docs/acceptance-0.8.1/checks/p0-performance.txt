@@ -1,0 +1,12 @@
+Version 26.7.3 (Build 25G342)
+Build: release
+initial RSS_KiB app=106672 new_WebContent=0 processes=0
+store 100 navigate n=30 snapshots=0 median_ms=0.072 p95_ms=0.132 max_ms=0.175
+store 100 delay n=30 snapshots=0 median_ms=0.069 p95_ms=0.134 max_ms=0.156
+store 100 resize n=30 snapshots=0 median_ms=0.092 p95_ms=0.153 max_ms=0.171
+store 1000 navigate n=30 snapshots=0 median_ms=0.069 p95_ms=0.118 max_ms=0.186
+store 1000 delay n=30 snapshots=0 median_ms=0.088 p95_ms=0.143 max_ms=0.199
+store 1000 resize n=30 snapshots=0 median_ms=0.089 p95_ms=0.161 max_ms=0.169
+store 5000 navigate n=30 snapshots=0 median_ms=0.089 p95_ms=0.139 max_ms=0.169
+store 5000 delay n=30 snapshots=0 median_ms=0.080 p95_ms=0.106 max_ms=0.127
+store 5000 resize n=30 snapshots=0 median_ms=0.093 p95_ms=0.206 max_ms=0.260
