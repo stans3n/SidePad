@@ -28,6 +28,7 @@ struct SettingsView: View {
     private var general: some View {
         Form {
             Section("Workspace") {
+                LaunchPresentationPicker()
                 Picker("Open on launch", selection: $store.defaultPage) {
                     Text("Today").tag(DefaultPage.today)
                     Text("Last opened").tag(DefaultPage.lastOpened)
@@ -35,6 +36,7 @@ struct SettingsView: View {
                 Toggle("Show completed tasks in Today", isOn: $store.showCompletedToday)
             }
             Section("Panel") {
+                PanelLevelToggle()
                 Picker("Dock edge", selection: $store.side) {
                     Text("Left").tag(DockEdge.left)
                     Text("Right").tag(DockEdge.right)

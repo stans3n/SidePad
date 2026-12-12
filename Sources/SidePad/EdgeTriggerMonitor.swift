@@ -21,22 +21,30 @@ struct HideDelay {
 final class EdgeTriggerMonitor: NSObject {
     private let controller: PanelController
     private var timer: Timer?
-    private var externalClickMonitor: Any?
+    private var localEvents: Any?
+    private var otherAppEvents: Any?
+    private var running = false
     private var delay = HideDelay()
     private var subscriptions = Set<AnyCancellable>()
-    var isMonitoring: Bool { timer != nil }
+    var isMonitoring: Bool { localEvents != nil || otherAppEvents != nil }
+    var hasPendingHide: Bool { timer != nil }
 
     init(controller: PanelController) {
         self.controller = controller
         super.init()
-        controller.store.$autoHide.dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
-        }
-            .store(in: &subscriptions)
-        controller.store.$placement.dropFirst().sink { [weak self] _ in
-            // Published placement arrives before the stored value changes.
-            DispatchQueue.main.async { self?.refresh() }
+        let store = controller.store
+        Publishers.MergeMany([
+            store.$autoHide.map { _ in () }.eraseToAnyPublisher(),
+            store.$placement.map { _ in () }.eraseToAnyPublisher(),
+            store.$hoverDelay.map { _ in () }.eraseToAnyPublisher(),
+            store.$hideUntilExternalClick.map { _ in () }.eraseToAnyPublisher(),
+            store.$draggedTaskID.map { _ in () }.eraseToAnyPublisher()
+        ]).receive(on: DispatchQueue.main).sink { [weak self] in
+            // @Published fires before the property changes. Recompute next turn.
+            self?.clearDeadline()
+            self?.refresh()
         }.store(in: &subscriptions)
+        controller.interactionChanged.sink { [weak self] in self?.refresh() }.store(in: &subscriptions)
     }
 
     static func isAtEdge(_ point: NSPoint, screen: NSRect, usable: NSRect, side: DockEdge = .right) -> Bool {
@@ -46,23 +54,47 @@ final class EdgeTriggerMonitor: NSObject {
         return horizontal && point.y >= usable.minY && point.y < usable.maxY
     }
 
-    func start(force: Bool = false) {
-        stop()
-        guard controller.effectiveAutoHide else { return }
-        let timer = Timer(timeInterval: 0.05, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
-        timer.tolerance = 0.01
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-        externalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.handleExternalClick() }
-        }
+    func start() {
+        running = true
+        refresh()
     }
 
     func stop() {
-        timer?.invalidate(); timer = nil
-        if let externalClickMonitor { NSEvent.removeMonitor(externalClickMonitor) }
-        externalClickMonitor = nil
+        running = false
+        removeEvents()
+    }
+
+    private func clearDeadline() {
+        timer?.invalidate()
+        timer = nil
         delay = HideDelay()
+    }
+
+    private func removeEvents() {
+        clearDeadline()
+        if let localEvents { NSEvent.removeMonitor(localEvents) }
+        if let otherAppEvents { NSEvent.removeMonitor(otherAppEvents) }
+        localEvents = nil
+        otherAppEvents = nil
+    }
+
+    private func refresh() {
+        guard running, controller.needsEdgeMonitor else { removeEvents(); return }
+        if !isMonitoring {
+            // macOS delivers local and global mouse events on the main thread.
+            // No keyboard monitor, input event tap or permanent polling timer.
+            localEvents = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseExited, .leftMouseUp]) { [weak self] event in
+                self?.pointerChanged(mayReveal: event.type == .mouseMoved)
+                return event
+            }
+            otherAppEvents = NSEvent.addGlobalMonitorForEvents(
+                matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+            ) { [weak self] event in
+                if event.type == .mouseMoved { self?.pointerChanged(mayReveal: true) }
+                else { self?.handleExternalClick() }
+            }
+        }
+        pointerChanged(mayReveal: false)
     }
 
     private func handleExternalClick() {
@@ -73,30 +105,35 @@ final class EdgeTriggerMonitor: NSObject {
         controller.hide()
     }
 
-    private func refresh() {
-        if controller.effectiveAutoHide { start() } else { stop() }
-    }
-
-    @objc private func tick() {
-        guard controller.effectiveAutoHide else { stop(); return }
-        controller.rememberForegroundApplication()
-        if controller.isAnimating || controller.suspendsAutoHide || controller.isEditing {
-            _ = delay.shouldHide(inside: true, shown: controller.isShown,
-                                 interacting: true, now: ProcessInfo.processInfo.systemUptime)
+    func pointerChanged(mayReveal: Bool, at point: NSPoint = NSEvent.mouseLocation) {
+        guard running, controller.needsEdgeMonitor else { return }
+        guard !controller.isAnimating, !controller.suspendsAutoHide else { clearDeadline(); return }
+        guard controller.isShown else {
+            clearDeadline()
+            guard mayReveal, let screen = WindowGeometry.screen(containing: point),
+                  Self.isAtEdge(point, screen: screen.frame, usable: screen.visibleFrame,
+                                side: controller.store.side) else { return }
+            controller.show(on: screen, anchorY: point.y)
             return
         }
-        let point = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
-        let edge = screen.map { Self.isAtEdge(point, screen: $0.frame, usable: $0.visibleFrame,
-                                             side: controller.store.side) } ?? false
-        if edge, !controller.isShown, let screen { controller.show(on: screen, anchorY: point.y) }
         let corridor = WindowGeometry.interactionCorridor(visible: controller.visibleFrame,
             hidden: controller.hiddenFrame, edge: controller.store.side)
-        let inside = controller.isShown && corridor.contains(point)
-        if delay.shouldHide(inside: inside, shown: controller.isShown, docked: !controller.isFloating,
-                            policy: controller.store.autoHidePolicy,
-                            now: ProcessInfo.processInfo.systemUptime) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if delay.shouldHide(inside: corridor.contains(point), shown: true,
+                            policy: controller.store.autoHidePolicy, now: now) {
+            clearDeadline()
             controller.hide()
+            return
         }
+        guard let deadline = delay.deadline else { clearDeadline(); return }
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: deadline - now, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.timer = nil
+                self?.pointerChanged(mayReveal: false)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 }

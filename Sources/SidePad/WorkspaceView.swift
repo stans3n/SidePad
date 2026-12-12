@@ -257,6 +257,7 @@ enum WebsiteRailAction: Equatable {
 struct WorkspaceView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @StateObject private var entries = TaskEntryDrafts()
+    @ObservedObject var presentation: WindowPresentation
     @ObservedObject var store: WorkspaceStore
     @ObservedObject var webContent: WebContent
     let threads: ThreadStore
@@ -264,6 +265,7 @@ struct WorkspaceView: View {
     let threadsCoordinator: ThreadsCoordinator
     let threadsViewState: ThreadsViewState
     let attachments: AttachmentStore
+    let changeMode: () -> Void
     let hide: () -> Void
     let beginMove: (NSPoint) -> Void
     let move: (NSPoint) -> Void
@@ -279,10 +281,12 @@ struct WorkspaceView: View {
     @State private var popoverLevel: WebsitePopoverLevel = .controls
     @State private var popoverFromHeader = false
     @State private var progressTarget: ProgressMemoryTarget?
+    private var isEdge: Bool { presentation.mode == .edge }
+    private var leadingRail: Bool { !isEdge || store.side == .right }
 
     var body: some View {
         HStack(spacing: 0) {
-            if store.side == .right { rail }
+            if leadingRail { rail }
             VStack(spacing: 0) {
                 if store.selection != .threads { header }
                 if let error = store.persistenceError ?? store.taskError {
@@ -294,21 +298,30 @@ struct WorkspaceView: View {
                 }
                 content
                     .disabled(store.isReadOnly)
-                if store.placement != .floating && store.selection.presentation != .today {
+                if isEdge && store.placement != .floating && store.selection.presentation != .today {
                     InteractionRegion(kind: .resize, began: beginResize, changed: resize, ended: endResize)
                         .frame(height: 8)
                         .help("Drag to resize the workspace")
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if store.placement == .floating { floatingResizeHandle }
+                if isEdge && store.placement == .floating { floatingResizeHandle }
             }
             .overlay(alignment: store.side == .right ? .bottomLeading : .bottomTrailing) {
-                if store.placement != .floating && store.selection.presentation == .today { todayWidthResizeHandle }
+                if isEdge && store.placement != .floating && store.selection.presentation == .today { todayWidthResizeHandle }
             }
-            if store.side == .left { rail }
+            if !leadingRail { rail }
         }
-        .background(PadStyle.surface.opacity(reduceTransparency ? 1 : 0.9))
+        .background(PadStyle.surface.opacity(reduceTransparency || !isEdge ? 1 : 0.9))
+        .overlay(alignment: .bottom) {
+            if presentation.waitingForInput {
+                Text("Finish composing text to switch modes.")
+                    .font(PadStyle.secondary).padding(PadStyle.rowInset)
+                    .background(.regularMaterial, in: PadStyle.shape)
+                    .padding(PadStyle.rowInset).allowsHitTesting(false)
+            }
+        }
+        .environment(\.workspaceMode, presentation.mode)
         .environmentObject(entries)
         .onChange(of: popoverWebID) { _, id in actionMenuInteraction(id != nil) }
         .sheet(isPresented: $showTaskSheet) { AddTaskView(store: store) }
@@ -397,20 +410,24 @@ struct WorkspaceView: View {
 
     private var rail: some View {
         VStack(spacing: RailMetrics.itemSpacing) {
-            Button(action: hide) {
-                RailChevron(edge: store.side)
-                    .stroke(Color.primary, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                    .frame(width: 12, height: 12)
-                    .frame(width: RailMetrics.visual(store.railWidthPreference), height: RailMetrics.visualHeight)
-                    .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
+            if isEdge {
+                Button(action: hide) {
+                    RailChevron(edge: store.side)
+                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                        .frame(width: 12, height: 12)
+                        .frame(width: RailMetrics.visual(store.railWidthPreference), height: RailMetrics.visualHeight)
+                        .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
+                }
+                .buttonStyle(PadRowStyle()).help("Hide panel").accessibilityLabel("Hide panel")
+                railButton("arrow.up.left.and.arrow.down.right", label: "Expand into Window", selected: false, action: changeMode)
+            } else {
+                railButton(store.side == .left ? "sidebar.left" : "sidebar.right",
+                           label: store.side == .left ? "Attach to Left Edge" : "Attach to Right Edge",
+                           selected: false, action: changeMode)
+                railButton("gearshape", label: "Settings", selected: false) {
+                    NSApp.sendAction(Selector(("showSettings")), to: NSApp.delegate, from: nil)
+                }
             }
-            .buttonStyle(PadRowStyle())
-            .help("Hide panel")
-            .accessibilityLabel("Hide panel")
-            railButton(store.autoHide ? "pin.slash" : "pin.fill",
-                       label: store.autoHide ? "Pin panel" : "Turn on Auto Hide",
-                       selected: false) { store.autoHide.toggle() }
-                .accessibilityValue(store.autoHide ? "Auto Hide" : "Pinned")
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             railButton("checkmark.circle", label: "Today", selected: store.selection == .today) { select(.today) }
             railButton("list.bullet", label: "Tasks", selected: store.selection == .tasks) { select(.tasks) }
@@ -418,9 +435,22 @@ struct WorkspaceView: View {
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             ScrollView {
                 VStack(spacing: RailMetrics.itemSpacing) {
+                    if isEdge && store.placement != .floating {
+                        railButton(store.autoHide ? "pin.slash" : "pin.fill",
+                                   label: store.autoHide ? "Pin panel" : "Turn on Auto Hide",
+                                   selected: false) { store.autoHide.toggle() }
+                            .accessibilityValue(store.autoHide ? "Auto Hide" : "Pinned")
+                    }
                     ForEach(store.webItems) { item in
                         ZStack {
-                            FaviconView(item: item)
+                            Group {
+                                // A local page can display the rail without contacting any website.
+                                if webContent.activeID == item.id {
+                                    FaviconView(item: item)
+                                } else {
+                                    Image(systemName: "globe").font(PadStyle.icon).foregroundStyle(.secondary)
+                                }
+                            }
                                 .opacity(webContent.isActive(item.id) ? 1 : 0.44)
                                 .frame(width: RailMetrics.visual(store.railWidthPreference), height: RailMetrics.visualHeight)
                                 .background(store.selection == .web(item.id) ? PadStyle.selection : .clear, in: PadStyle.shape)
@@ -437,7 +467,7 @@ struct WorkspaceView: View {
                         .accessibilityLabel(item.name)
                         .popover(isPresented: Binding(get: { !popoverFromHeader && popoverWebID == item.id },
                                                       set: { if !$0 { popoverWebID = nil } }),
-                                 arrowEdge: store.side == .right ? .trailing : .leading) {
+                                 arrowEdge: leadingRail ? .trailing : .leading) {
                             websitePopover(item)
                         }
                     }
@@ -455,7 +485,7 @@ struct WorkspaceView: View {
         .frame(width: RailMetrics.width(store.railWidthPreference))
         .frame(maxHeight: .infinity)
         .background(Color.primary.opacity(0.035))
-        .overlay(alignment: store.side == .right ? .trailing : .leading) {
+        .overlay(alignment: leadingRail ? .trailing : .leading) {
             Rectangle().fill(PadStyle.separator).frame(width: PadStyle.outline)
         }
     }

@@ -5,8 +5,14 @@ import SwiftUI
 
 final class SidePadPanel: NSPanel {
     var onInteraction: (() -> Void)?
+    var onDismiss: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) {
+        guard !hasMarkedInput else { return }
+        if firstResponder is NSTextView { makeFirstResponder(nil) }
+        else { onDismiss?() }
+    }
     override func sendEvent(_ event: NSEvent) {
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) { onInteraction?() }
         super.sendEvent(event)
@@ -22,6 +28,17 @@ private enum DragPhase {
 @MainActor
 final class PanelController: NSObject, NSWindowDelegate {
     let panel: SidePadPanel
+    let presentation: WindowPresentation
+    let workspaceWindow: WorkspaceWindow
+    let workspaceRoot = NSView()
+    private let panelMount = NSView()
+    var window: NSWindow { workspaceWindow.window }
+    private var isEdge: Bool { presentation.mode == .edge }
+    private var activeWindow: NSWindow { isEdge ? panel : window }
+    private var pendingSwitch: (mode: WorkspaceMode, edge: DockEdge?, animated: Bool)?
+    private var switching = false
+    var activateMode: ((WorkspaceMode) -> Void)?
+    let interactionChanged = PassthroughSubject<Void, Never>()
     let webContent: WebContent
     let store: WorkspaceStore
     let threads: ThreadStore
@@ -29,7 +46,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     let attachments: AttachmentStore
     let threadsCoordinator: ThreadsCoordinator
     let threadsViewState: ThreadsViewState
-    private(set) var isShown = false
+    private var panelShown = false
+    var isShown: Bool { isEdge ? panelShown : window.isVisible && !window.isMiniaturized }
     var isAnimating: Bool { flight != nil }
     private var flight: PanelFlight?
     private var displayLink: CADisplayLink?
@@ -38,20 +56,23 @@ final class PanelController: NSObject, NSWindowDelegate {
     private(set) var visibleFrame: NSRect = .zero
     private(set) var hiddenFrame: NSRect = .zero
     var isFloating: Bool { store.placement == .floating }
-    var effectiveAutoHide: Bool { store.autoHide && !isFloating }
+    var effectiveAutoHide: Bool { isEdge && store.autoHide && !isFloating }
+    var needsEdgeMonitor: Bool { isEdge && !isFloating && (!panelShown || store.autoHide) }
     var isMovingWindow: Bool {
         if case .idle = dragPhase { return false }
         return true
     }
     var panelInteractionActive: Bool {
-        isMovingWindow || resizeStart != nil || panel.inLiveResize || isActionMenuPresented ||
-            panel.attachedSheet != nil || store.draggedTaskID != nil
+        isMovingWindow || workspaceWindow.isDragging || resizeStart != nil ||
+            activeWindow.inLiveResize || isActionMenuPresented ||
+            activeWindow.attachedSheet != nil || store.draggedTaskID != nil
     }
     var suspendsAutoHide: Bool {
-        panelInteractionActive || !trackingMenus.isEmpty || NSApp.modalWindow != nil
+        panelInteractionActive || !trackingMenus.isEmpty || NSApp.modalWindow != nil ||
+            isEditing || panel.hasMarkedInput || switching || presentation.waitingForInput
     }
     var isEditing: Bool {
-        guard panel.isKeyWindow, let editor = panel.firstResponder as? NSTextView else { return false }
+        guard activeWindow.isKeyWindow, let editor = activeWindow.firstResponder as? NSTextView else { return false }
         return editor.isEditable
     }
     private(set) var isActionMenuPresented = false
@@ -68,22 +89,35 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var todayNeedsRefit = false
     private var applyingWorkspaceFrame = false
     private var adjustingScreenDuringFlight = false
+    private var restoreWebsiteWhenShown = false
 
     init(loadPage: Bool = true, store: WorkspaceStore? = nil, threads: ThreadStore? = nil, aiSettings: AISettingsStore? = nil, attachments: AttachmentStore? = nil,
+         launchApplication: Bool = false,
          reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }) {
         self.reduceMotion = reduceMotion
         self.store = store ?? WorkspaceStore()
+        presentation = WindowPresentation(defaults: self.store.defaults)
+        workspaceWindow = WorkspaceWindow(preferences: presentation)
         self.threads = threads ?? ThreadStore()
         self.aiSettings = aiSettings ?? AISettingsStore()
         self.attachments = attachments ?? AttachmentStore()
         threadsCoordinator = ThreadsCoordinator(workspace: self.store, threads: self.threads, settings: self.aiSettings)
         threadsViewState = ThreadsViewState()
         webContent = WebContent(loadPage: false)
-        panel = SidePadPanel(contentRect: .zero, styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
+        panel = SidePadPanel(contentRect: .zero, styleMask: [.borderless, .resizable, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
         super.init()
+        if launchApplication {
+            activateMode = { mode in
+                NSApp.setActivationPolicy(mode == .window ? .regular : .accessory)
+                if mode == .window { NSApp.activate() }
+            }
+        }
         panel.delegate = self
         panel.contentMinSize = NSSize(width: 280, height: 280)
-        panel.level = .floating
+        presentation.$alwaysOnTop.sink { [weak self] above in
+            self?.panel.level = above ? .floating : .normal
+        }.store(in: &subscriptions)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = false
@@ -93,9 +127,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.backgroundColor = .clear
         panel.isMovable = false
         panel.animationBehavior = .none
-        let host = FirstMouseHostingView(rootView: WorkspaceView(store: self.store, webContent: webContent,
+        let host = FirstMouseHostingView(rootView: WorkspaceView(presentation: presentation,
+            store: self.store, webContent: webContent,
             threads: self.threads, aiSettings: self.aiSettings, threadsCoordinator: threadsCoordinator,
             threadsViewState: threadsViewState, attachments: self.attachments,
+            changeMode: { [weak self] in self?.toggleMode() },
             hide: { [weak self] in self?.hideFromRail() },
             beginMove: { [weak self] in self?.beginMove(at: $0) },
             move: { [weak self] in self?.move(to: $0) },
@@ -108,16 +144,22 @@ final class PanelController: NSObject, NSWindowDelegate {
         host.sizingOptions = []
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
-        panel.contentView = PanelMaterial.make(content: host)
+        host.autoresizingMask = [.width, .height]
+        workspaceRoot.autoresizingMask = [.width, .height]
+        workspaceRoot.addSubview(host)
+        panel.contentView = PanelMaterial.make(content: panelMount)
+        panelMount.addSubview(workspaceRoot)
+        workspaceRoot.frame = panelMount.bounds
+        host.frame = workspaceRoot.bounds
         panel.initialFirstResponder = host
+        workspaceWindow.didChangeFullScreen = { [weak self] in self?.resumeSwitch() }
         panel.onInteraction = { [weak self] in
             guard let self else { return }
             if !self.isShown && self.isAnimating { self.show() }
             self.rememberForegroundApplication()
             self.interacted = true
-            NSApp.activate(ignoringOtherApps: true)
-            self.panel.makeKey()
         }
+        panel.onDismiss = { [weak self] in self?.hide() }
         activeScreen = self.store.placement == .floating
             ? WindowGeometry.restorationScreen(for: self.store.floatingWindow) : NSScreen.main
         if isFloating, let legacySize = self.store.floatingWindow?.frame.size,
@@ -149,11 +191,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         }.store(in: &subscriptions)
         self.store.$autoHide.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async {
-                guard let self, !self.effectiveAutoHide, !self.isShown else { return }
+                guard let self, self.isEdge, !self.effectiveAutoHide, !self.isShown else { return }
                 self.show(on: self.activeScreen, animated: true)
             }
         }.store(in: &subscriptions)
         self.store.$selection.removeDuplicates().dropFirst().sink { [weak self] selection in
+            self?.restoreWebsiteWhenShown = false
             self?.webContent.select(selection, store: self?.store)
             DispatchQueue.main.async {
                 guard let self, self.store.selection == selection, let screen = self.activeScreen else { return }
@@ -204,13 +247,115 @@ final class PanelController: NSObject, NSWindowDelegate {
                     let id = ObjectIdentifier(menu)
                     if name == NSMenu.didBeginTrackingNotification { self?.trackingMenus.insert(id) }
                     else { self?.trackingMenus.remove(id) }
+                    self?.interactionChanged.send()
                 }.store(in: &subscriptions)
+        }
+        for name in [NSText.didChangeNotification, NSTextView.didChangeSelectionNotification,
+                     NSText.didEndEditingNotification, NSWindow.didResignKeyNotification] {
+            NotificationCenter.default.publisher(for: name).sink { [weak self] event in
+                guard let self else { return }
+                let ended = name == NSText.didEndEditingNotification || name == NSWindow.didResignKeyNotification
+                guard self.pendingSwitch != nil || ended else { return }
+                DispatchQueue.main.async { [weak self] in
+                    self?.resumeSwitch()
+                    if ended { self?.interactionChanged.send() }
+                }
+            }.store(in: &subscriptions)
         }
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in Task { @MainActor in self?.handleDisplayChange() } }
             .store(in: &subscriptions)
-        if loadPage { webContent.select(self.store.selection, store: self.store) }
-        if !effectiveAutoHide { show(on: activeScreen, animated: false) }
+        restoreWebsiteWhenShown = loadPage
+        let existing = self.store.defaults.object(forKey: "SidePad.workspace.v4") != nil
+        if launchApplication, presentation.launchMode(existingWorkspace: existing) == .window {
+            switchMode(to: .window, animated: false)
+        } else {
+            if launchApplication { presentation.select(.edge) }
+            if !effectiveAutoHide { show(on: activeScreen, animated: false) }
+        }
+    }
+
+    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { workspaceWindow.undo }
+
+    func toggleMode() {
+        // A second request cancels a deferred switch, including during full-screen exit.
+        if pendingSwitch != nil { cancelSwitch(); return }
+        switchMode(to: isEdge ? .window : .edge)
+    }
+
+    private func cancelSwitch() {
+        pendingSwitch = nil
+        if presentation.waitingForInput { presentation.waitingForInput = false }
+    }
+
+    private func resumeSwitch() {
+        guard let next = pendingSwitch, !activeWindow.hasMarkedInput else { return }
+        switchMode(to: next.mode, edge: next.edge, animated: next.animated)
+    }
+
+    /// Both containers live for the session. Move the native subtree in one
+    /// main-thread turn so SwiftUI identity, field bindings and TextKit survive.
+    func switchMode(to mode: WorkspaceMode, edge: DockEdge? = nil, animated: Bool = true) {
+        guard !switching else { return }
+        if mode == presentation.mode {
+            cancelSwitch()
+            if mode == .edge, let edge { dock(to: edge, animated: animated) }
+            else { show(animated: animated) }
+            return
+        }
+        let source = activeWindow
+        if source.hasMarkedInput || workspaceWindow.changingFullScreen || source.styleMask.contains(.fullScreen) {
+            pendingSwitch = (mode, edge, animated)
+            if source.hasMarkedInput {
+                presentation.waitingForInput = true
+            } else if !workspaceWindow.changingFullScreen {
+                source.toggleFullScreen(nil)
+            }
+            return
+        }
+        cancelSwitch()
+        guard !panelInteractionActive, NSApp.modalWindow == nil else { NSSound.beep(); return }
+        switching = true
+        defer { switching = false; interactionChanged.send() }
+        let focus = WorkspaceFocus(source)
+        let screen = source.screen ?? activeScreen ?? NSScreen.main
+        stopFlight()
+        adjustingScreenDuringFlight = false
+        clearPreview()
+        if mode == .window {
+            panelShown = false
+            interacted = false
+            // Use the user's last normal-window display, or the panel's on first expansion.
+            workspaceWindow.fitToScreen(preferred: presentation.windowFrame == nil ? screen : nil)
+        } else {
+            workspaceWindow.rememberFrame()
+            let side = edge ?? store.side
+            if store.side != side { store.side = side }
+            if store.placement != .docked(edge: side) { store.placement = .docked(edge: side) }
+            activeScreen = screen
+            revealAnchorY = source.frame.midY
+        }
+        presentation.select(mode)
+        let mount = isEdge ? panelMount : workspaceWindow.mount
+        if isEdge, let screen { configureDocked(on: screen) }
+        mount.addSubview(workspaceRoot)
+        workspaceRoot.frame = mount.bounds
+        workspaceRoot.layoutSubtreeIfNeeded()
+        source.orderOut(nil)
+        activateMode?(mode)
+        if isEdge {
+            // No full-screen slide across the user's work. The brief attachment
+            // motion only moves the panel origin, leaving the editor layout stable.
+            show(on: screen, anchorY: revealAnchorY, animated: false)
+            if animated && !reduceMotion() && !isFloating {
+                apply(visibleFrame.offsetBy(dx: store.side == .right ? -16 : 16, dy: 0))
+                transition(to: visibleFrame, animated: true, motion: .attachment)
+            }
+            panel.makeKey()
+        } else {
+            show(animated: false)
+        }
+        focus.restore(in: activeWindow)
     }
 
     static func frames(screen: NSRect, usable: NSRect, side: DockEdge = .right,
@@ -224,6 +369,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func configureDocked(on screen: NSScreen, animated: Bool = false, targetFrame: NSRect? = nil) {
+        guard isEdge else { return }
         activeScreen = screen
         setContentMinimumSize(WindowGeometry.minimumSize(floating: false, usable: screen.visibleFrame,
             presentation: store.selection.presentation))
@@ -252,6 +398,14 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func show(on screen: NSScreen? = nil, anchorY: CGFloat? = nil, animated: Bool = true) {
+        if restoreWebsiteWhenShown {
+            restoreWebsiteWhenShown = false
+            webContent.select(store.selection, store: store)
+        }
+        if !isEdge {
+            workspaceWindow.show()
+            return
+        }
         guard !isShown else { return }
         let reversing = isAnimating
         if !isFloating, !reversing, let screen = screen ?? activeScreen ?? NSScreen.main {
@@ -262,15 +416,21 @@ final class PanelController: NSObject, NSWindowDelegate {
             rememberForegroundApplication()
             interacted = false
         }
-        isShown = true
+        panelShown = true
         panel.orderFrontRegardless()
         if !isFloating { transition(to: visibleFrame, animated: animated) }
+        interactionChanged.send()
     }
 
     func hide(animated: Bool = true) {
-        guard isShown, !panelInteractionActive else { return }
-        isShown = false
+        guard isShown, !panelInteractionActive, !activeWindow.hasMarkedInput else { return }
+        if !isEdge {
+            window.performClose(nil)
+            return
+        }
+        panelShown = false
         transition(to: isFloating ? panel.frame : hiddenFrame, animated: animated && !isFloating)
+        interactionChanged.send()
     }
 
     private func finishHide() {
@@ -283,12 +443,11 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func hideFromRail() {
-        if !isFloating { store.autoHide = true }
         hide()
     }
 
     func floatWindow(animated: Bool = true) {
-        guard !isFloating else { return }
+        guard isEdge, !isFloating else { return }
         let screen = activeScreen ?? NSScreen.main ?? NSScreen.screens.first
         var frame = isShown && !isAnimating ? panel.frame : visibleFrame
         stopFlight()
@@ -311,6 +470,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     func dock(to edge: DockEdge, on screen: NSScreen? = nil, animated: Bool = true,
               targetFrame: NSRect? = nil) {
+        guard isEdge else { switchMode(to: .edge, edge: edge, animated: animated); return }
         clearPreview()
         guard let screen = screen ?? activeScreen ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let floatingCenterY = isFloating ? panel.frame.midY : nil
@@ -329,17 +489,19 @@ final class PanelController: NSObject, NSWindowDelegate {
     func resetWebHeight() { store.webSize = nil; store.webHeightRatio = nil }
 
     func beginMove(at point: NSPoint) {
+        guard isEdge else { workspaceWindow.beginDrag(at: point); return }
         // Anchor a drag under the pointer even if the panel is still sliding.
         // A short drag returns to visibleFrame on release.
         if isAnimating {
             stopFlight()
-            isShown = true
+            panelShown = true
         }
         dragPhase = isFloating ? .floating(start: point, frame: panel.frame)
             : .docked(start: point, frame: panel.frame, edge: store.side)
     }
 
     func move(to point: NSPoint) {
+        guard isEdge else { workspaceWindow.drag(to: point); return }
         switch dragPhase {
         case .idle: return
         case let .docked(start, frame, edge):
@@ -365,7 +527,8 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func endMove(at point: NSPoint) {
-        defer { dragPhase = .idle; clearPreview(); refitTodayIfNeeded() }
+        guard isEdge else { workspaceWindow.endDrag(); return }
+        defer { dragPhase = .idle; clearPreview(); refitTodayIfNeeded(); interactionChanged.send() }
         if case .docked = dragPhase {
             transition(to: visibleFrame, animated: true, motion: .attachment)
             return
@@ -437,6 +600,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func configureFloatingWorkspace(on screen: NSScreen) {
+        guard isEdge else { return }
         let presentation = store.selection.presentation
         setContentMinimumSize(WindowGeometry.minimumSize(floating: true, usable: screen.visibleFrame,
             presentation: presentation))
@@ -461,7 +625,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func refitTodayIfNeeded() {
-        guard todayNeedsRefit, store.selection == .today, !panelInteractionActive,
+        guard isEdge, todayNeedsRefit, store.selection == .today, !panelInteractionActive,
               let screen = activeScreen else { return }
         todayNeedsRefit = false
         if isFloating { configureFloatingWorkspace(on: screen) }
@@ -469,16 +633,20 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private var todayPanelHeight: CGFloat {
-        max(todayPreferredHeight ?? 280, RailMetrics.requiredHeight(websiteCount: store.webItems.count))
+        max(todayPreferredHeight ?? 280, RailMetrics.requiredHeight(websiteCount: store.webItems.count + 1))
     }
 
     func setActionMenuPresented(_ presented: Bool) {
         isActionMenuPresented = presented
         if !presented { refitTodayIfNeeded() }
+        interactionChanged.send()
     }
 
     func windowDidEndSheet(_ notification: Notification) {
-        DispatchQueue.main.async { [weak self] in self?.refitTodayIfNeeded() }
+        DispatchQueue.main.async { [weak self] in
+            self?.refitTodayIfNeeded()
+            self?.interactionChanged.send()
+        }
     }
 
     func beginResize(at point: NSPoint) {
@@ -516,7 +684,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         guard resizeStart != nil else { return }
         resize(to: point)
         resizeStart = nil
-        defer { refitTodayIfNeeded() }
+        defer { refitTodayIfNeeded(); interactionChanged.send() }
         if isFloating {
             if let screen = WindowGeometry.screen(containing: point) ?? activeScreen {
                 activeScreen = screen
@@ -557,7 +725,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func settleForResize() {
         guard let flight else { return }
         stopFlight()
-        isShown = true
+        panelShown = true
         apply(isFloating ? flight.target : visibleFrame)
     }
 
@@ -579,6 +747,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
+        guard isEdge else { return }
         if adjustingScreenDuringFlight {
             adjustingScreenDuringFlight = false
             if !isAnimating && !isFloating && !isMovingWindow && resizeStart == nil {
@@ -588,10 +757,11 @@ final class PanelController: NSObject, NSWindowDelegate {
             persistResize()
         }
         refitTodayIfNeeded()
+        interactionChanged.send()
     }
 
     private func persistResize() {
-        guard isShown, resizeStart == nil, !isMovingWindow, !isAnimating, !applyingWorkspaceFrame else { return }
+        guard isEdge, isShown, resizeStart == nil, !isMovingWindow, !isAnimating, !applyingWorkspaceFrame else { return }
         if isFloating { saveFloatingFrame(panel.frame, screen: panel.screen ?? activeScreen) }
         store.setSize(panel.frame.size, for: store.selection.presentation)
         if store.selection == .today, let screen = activeScreen {
@@ -601,12 +771,13 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func windowDidMove(_ notification: Notification) {
-        guard isFloating, !isMovingWindow, !isAnimating, !applyingWorkspaceFrame,
+        guard isEdge, isFloating, !isMovingWindow, !isAnimating, !applyingWorkspaceFrame,
               resizeStart == nil, !panel.inLiveResize else { return }
         saveFloatingFrame(panel.frame, screen: panel.screen ?? activeScreen)
     }
 
     private func handleDisplayChange() {
+        guard isEdge else { workspaceWindow.fitToScreen(); return }
         // The previous screen may have stopped delivering display-link ticks.
         stopFlight()
         if isFloating {
@@ -678,6 +849,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         stopFlight()
         apply(flight.target)
         finishHide()
+        interactionChanged.send()
     }
 
     private func stopFlight() {
