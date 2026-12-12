@@ -3,7 +3,12 @@ import SwiftUI
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
-    enum Page { case general, ai, attachments, notion }
+    enum Page: String, CaseIterable {
+        case general = "General"
+        case notion = "Notion"
+        case ai = "AI Capture"
+        case attachments = "Attachments"
+    }
     @Published var page = Page.general
 }
 
@@ -13,19 +18,70 @@ struct SettingsView: View {
     let attachments: AttachmentStore
     @ObservedObject var navigation: SettingsNavigation
 
+    @ObservedObject var presentation: WindowPresentation
+    let back: () -> Void
+    private var inline: Bool { presentation.mode == .window }
+
     var body: some View {
-        TabView(selection: $navigation.page) {
-            general.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsNavigation.Page.general)
-            NotionSettings(library: store.documents)
-                .tabItem { Label("Notion", systemImage: "square.stack") }.tag(SettingsNavigation.Page.notion)
-            Form { AISettingsView(settings: aiSettings) }
-                .tabItem { Label("AI Capture", systemImage: "text.bubble") }.tag(SettingsNavigation.Page.ai)
-            Form { AttachmentSettingsView(store: attachments) }
-                .tabItem { Label("Attachments", systemImage: "paperclip") }.tag(SettingsNavigation.Page.attachments)
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    leading
+                    Spacer(minLength: 0)
+                    categories
+                    Spacer(minLength: 0)
+                    language
+                }.fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 6) {
+                    HStack {
+                        leading
+                        Spacer()
+                        language
+                    }
+                    categories
+                }
+            }
+            .padding(.horizontal, PadStyle.gutter).padding(.bottom, 8)
+            .background(InteractionRegion(kind: .move, began: { _ in }, changed: { _ in }, ended: { _ in }))
+            content
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .formStyle(.grouped)
-        .frame(minWidth: 480, idealWidth: 620, minHeight: 400, idealHeight: 560)
+        .background(PadStyle.document)
+        .ignoresSafeArea(.container, edges: .top)
     }
+
+    @ViewBuilder private var content: some View {
+        switch navigation.page {
+        case .general: general
+        case .notion: NotionSettings(library: store.documents)
+        case .ai: Form { AISettingsView(settings: aiSettings) }
+        case .attachments: Form { AttachmentSettingsView(store: attachments) }
+        }
+    }
+
+    private var leading: some View {
+        HStack(spacing: 8) {
+            if inline {
+                Button(action: back) {
+                    Label("Back", systemImage: "chevron.left").padding(.horizontal, 8).frame(height: 32)
+                }.buttonStyle(PadRowStyle()).keyboardShortcut("[", modifiers: .command)
+            }
+            Text("Settings").font(PadStyle.title).accessibilityAddTraits(.isHeader)
+        }
+        .padding(.leading, inline ? 0 : 74).frame(height: 48)
+    }
+
+    private var categories: some View {
+        Picker("Settings category", selection: $navigation.page) {
+            ForEach(SettingsNavigation.Page.allCases, id: \.self) { page in Text(page.rawValue).tag(page) }
+        }
+        .labelsHidden().pickerStyle(.segmented).fixedSize()
+    }
+
+    private var language: some View { EmptyView() }
 
     private var general: some View {
         Form {

@@ -30,6 +30,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     let panel: SidePadPanel
     let presentation: WindowPresentation
     let workspaceWindow: WorkspaceWindow
+    let settings = SettingsPresenter()
     let workspaceRoot = NSView()
     private let panelMount = NSView()
     var window: NSWindow { workspaceWindow.window }
@@ -129,7 +130,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.backgroundColor = .clear
         panel.isMovable = false
         panel.animationBehavior = .none
-        let host = FirstMouseHostingView(rootView: WorkspaceView(presentation: presentation,
+        settings.owner = self
+        let host = FirstMouseHostingView(rootView: WorkspaceView(presentation: presentation, settingsPresenter: settings,
             store: self.store, webContent: webContent,
             threads: self.threads, aiSettings: self.aiSettings, threadsCoordinator: threadsCoordinator,
             threadsViewState: threadsViewState, attachments: self.attachments,
@@ -154,6 +156,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         workspaceRoot.frame = panelMount.bounds
         host.frame = workspaceRoot.bounds
         panel.initialFirstResponder = host
+        workspaceWindow.shouldClose = { [weak self] in self?.settings.dismiss() ?? true }
         workspaceWindow.didChangeFullScreen = { [weak self] in self?.resumeSwitch() }
         panel.onInteraction = { [weak self] in
             guard let self else { return }
@@ -295,7 +298,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private func resumeSwitch() {
-        guard let next = pendingSwitch, !activeWindow.hasMarkedInput else { return }
+        guard let next = pendingSwitch, !activeWindow.hasMarkedInput, !settings.composing else { return }
         switchMode(to: next.mode, edge: next.edge, animated: next.animated)
     }
 
@@ -310,9 +313,9 @@ final class PanelController: NSObject, NSWindowDelegate {
             return
         }
         let source = activeWindow
-        if source.hasMarkedInput || workspaceWindow.changingFullScreen || source.styleMask.contains(.fullScreen) {
+        if source.hasMarkedInput || settings.composing || workspaceWindow.changingFullScreen || source.styleMask.contains(.fullScreen) {
             pendingSwitch = (mode, edge, animated)
-            if source.hasMarkedInput {
+            if source.hasMarkedInput || settings.composing {
                 presentation.waitingForInput = true
             } else if !workspaceWindow.changingFullScreen {
                 source.toggleFullScreen(nil)
@@ -320,10 +323,11 @@ final class PanelController: NSObject, NSWindowDelegate {
             return
         }
         cancelSwitch()
-        guard !panelInteractionActive, NSApp.modalWindow == nil else { NSSound.beep(); return }
+        guard !panelInteractionActive, !settings.busy, NSApp.modalWindow == nil else { NSSound.beep(); return }
         switching = true
         defer { switching = false; interactionChanged.send() }
         let focus = WorkspaceFocus(source)
+        settings.willTransfer(to: mode)
         let screen = source.screen ?? activeScreen ?? NSScreen.main
         stopFlight()
         adjustingScreenDuringFlight = false
@@ -361,7 +365,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         } else {
             show(animated: false)
         }
-        focus.restore(in: activeWindow)
+        if settings.isOpen { settings.didTransfer() }
+        else { focus.restore(in: activeWindow) }
     }
 
     static func frames(screen: NSRect, usable: NSRect, side: DockEdge = .right,

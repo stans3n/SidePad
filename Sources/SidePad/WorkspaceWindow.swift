@@ -14,6 +14,7 @@ final class WorkspaceWindow: NSObject, NSWindowDelegate {
     private var dragStart: (NSPoint, NSRect)?
     private(set) var changingFullScreen = false
     var didChangeFullScreen: (() -> Void)?
+    var shouldClose: (() -> Bool)?
     var isDragging: Bool { dragStart != nil }
 
     init(preferences: WindowPresentation) {
@@ -87,6 +88,7 @@ final class WorkspaceWindow: NSObject, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !sender.hasMarkedInput else { NSSound.beep(); return false }
+        guard shouldClose?() != false else { return false }
         rememberFrame()
         return true
     }

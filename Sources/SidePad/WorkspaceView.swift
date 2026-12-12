@@ -62,7 +62,9 @@ private struct RailChevron: Shape {
 struct WebContainer: NSViewRepresentable {
     let webView: WKWebView
     func makeNSView(context: Context) -> WKWebView { webView }
-    func updateNSView(_ nsView: WKWebView, context: Context) {}
+    func updateNSView(_ nsView: WKWebView, context: Context) {
+        nsView.isHidden = context.environment.workspaceCovered
+    }
 }
 
 struct WebsiteIconTarget: NSViewRepresentable {
@@ -167,6 +169,8 @@ struct WorkspaceView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @StateObject private var entries = TaskEntryDrafts()
     @ObservedObject var presentation: WindowPresentation
+    @ObservedObject var settingsPresenter: SettingsPresenter
+    private var covered: Bool { !isEdge && settingsPresenter.isOpen }
     @ObservedObject var store: WorkspaceStore
     @ObservedObject var webContent: WebContent
     let threads: ThreadStore
@@ -200,6 +204,14 @@ struct WorkspaceView: View {
                     sidebar(for: bounds.size.width)
                 } else if leadingRail { rail }
                 page
+                    .environment(\.workspaceCovered, covered)
+                    .disabled(covered)
+                    .accessibilityHidden(covered)
+                    .allowsHitTesting(!covered)
+                    .opacity(covered ? 0 : 1)
+                    .overlay {
+                        if covered, let host = settingsPresenter.host { SettingsSlot(host: host) }
+                    }
                 if !leadingRail { rail }
             }
         }
@@ -343,9 +355,9 @@ struct WorkspaceView: View {
             .frame(height: full ? 50 : 38)
             .padding(.top, full ? 0 : 34)
             .background(moveRegion)
-            sidebarButton("checkmark.circle", "Today", full, selected: store.selection == .today) { select(.today) }
-            sidebarButton("list.bullet", "Tasks", full, selected: store.selection == .tasks) { select(.tasks) }
-            sidebarButton("point.3.connected.trianglepath.dotted", "Threads", full, selected: store.selection == .threads) {
+            sidebarButton("checkmark.circle", "Today", full, selected: !covered && store.selection == .today) { select(.today) }
+            sidebarButton("list.bullet", "Tasks", full, selected: !covered && store.selection == .tasks) { select(.tasks) }
+            sidebarButton("point.3.connected.trianglepath.dotted", "Threads", full, selected: !covered && store.selection == .threads) {
                 select(.threads)
             }
             if full {
@@ -360,14 +372,14 @@ struct WorkspaceView: View {
                 }
             }
             Menu {
-                Button("Add Task…") { showTaskSheet = true }
-                Button("Add Website…") { showWebsiteSheet = true }
+                Button("Add Task…") { if settingsPresenter.dismiss() { showTaskSheet = true } }
+                Button("Add Website…") { if settingsPresenter.dismiss() { showWebsiteSheet = true } }
             } label: { sidebarLabel("plus", "Add", full) }
                 .menuStyle(.button).buttonStyle(PadRowStyle()).menuIndicator(.hidden)
                 .accessibilityLabel("Add Task or Website").help("Add Task or Website").disabled(store.isReadOnly)
             sidebarButton(store.side == .left ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled",
                           attach, full, action: changeMode)
-            sidebarButton("gearshape", "Settings", full, action: settings)
+            sidebarButton("gearshape", "Settings", full, selected: covered, action: settings)
         }
         .padding(.horizontal, 10).padding(.bottom, 10)
         .frame(width: width)
@@ -403,7 +415,7 @@ struct WorkspaceView: View {
     }
 
     private func websiteButton(_ item: WebItem, width: CGFloat, named: Bool) -> some View {
-        let selected = store.selection == .web(item.id)
+        let selected = !covered && store.selection == .web(item.id)
         let sleeping = !webContent.isActive(item.id)
         let height = isEdge ? RailMetrics.itemHeight : PadStyle.controlHeight
         let tooltip = item.name + (sleeping ? " — Sleeping; click to wake" : "")
@@ -449,9 +461,9 @@ struct WorkspaceView: View {
             .buttonStyle(PadRowStyle()).help("Hide panel").accessibilityLabel("Hide panel")
             railButton("arrow.up.left.and.arrow.down.right", label: "Expand into Window", selected: false, action: changeMode)
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
-            railButton("checkmark.circle", label: "Today", selected: store.selection == .today) { select(.today) }
-            railButton("list.bullet", label: "Tasks", selected: store.selection == .tasks) { select(.tasks) }
-            railButton("point.3.connected.trianglepath.dotted", label: "Threads", selected: store.selection == .threads) { select(.threads) }
+            railButton("checkmark.circle", label: "Today", selected: !covered && store.selection == .today) { select(.today) }
+            railButton("list.bullet", label: "Tasks", selected: !covered && store.selection == .tasks) { select(.tasks) }
+            railButton("point.3.connected.trianglepath.dotted", label: "Threads", selected: !covered && store.selection == .threads) { select(.threads) }
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             ScrollView {
                 VStack(spacing: RailMetrics.itemSpacing) {
@@ -480,6 +492,7 @@ struct WorkspaceView: View {
     }
 
     private func select(_ selection: WorkspaceSelection) {
+        if covered && !settingsPresenter.dismiss() { return }
         store.navigate(to: selection, composing: NSApp.keyWindow?.hasMarkedInput == true)
     }
 
@@ -509,6 +522,10 @@ struct WorkspaceView: View {
     }
 
     private func handleWebsiteRail(_ item: WebItem, rightClick: Bool) {
+        if covered {
+            guard settingsPresenter.dismiss() else { return }
+            if !rightClick && store.selection == .web(item.id) && webContent.isActive(item.id) { return }
+        }
         switch WebsiteRailAction.resolve(current: store.selection == .web(item.id),
                                          active: webContent.isActive(item.id), rightClick: rightClick) {
         case .controls: showCurrentWebsiteControls(for: item)

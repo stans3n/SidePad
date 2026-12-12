@@ -9,6 +9,7 @@ struct NotebookPane: View {
     var title: String
     var focusChanged: (Bool) -> Void = { _ in }
     @State private var storage = false
+    @State private var openSettings = false
     @State private var confirmOpen = false
 
     private var status: (String, String) {
@@ -76,7 +77,12 @@ struct NotebookPane: View {
         }
         .onAppear { library.observe(doc, visible: true) }
         .onDisappear { library.observe(doc, visible: false); focusChanged(false) }
-        .sheet(isPresented: $storage) { DocumentStorageSheet(library: library, doc: doc) }
+        .sheet(isPresented: $storage, onDismiss: {
+            if openSettings {
+                openSettings = false
+                NSApp.sendAction(Selector(("showNotionSettings")), to: NSApp.delegate, from: nil)
+            }
+        }) { DocumentStorageSheet(library: library, doc: doc, openSettings: $openSettings) }
     }
 
     private func open(_ page: UUID) {
@@ -90,6 +96,7 @@ private struct DocumentStorageSheet: View {
     @ObservedObject var library: DocumentLibrary
     @ObservedObject var doc: Notebook
     @Environment(\.dismiss) private var dismiss
+    @Binding var openSettings: Bool
     @State private var choice = StorageChoice.automatic
     @State private var page = ""
     @State private var failure: String?
@@ -170,8 +177,8 @@ private struct DocumentStorageSheet: View {
             Text(library.allowConnection ? "Connect an internal integration to choose a destination." : "Connections are disabled in the isolated demo.")
                 .font(PadStyle.secondary)
             Button("Notion Settings…") {
+                openSettings = true
                 dismiss()
-                DispatchQueue.main.async { NSApp.sendAction(Selector(("showNotionSettings")), to: NSApp.delegate, from: nil) }
             }
         }
     }

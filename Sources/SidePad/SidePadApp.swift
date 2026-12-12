@@ -6,8 +6,6 @@ import SwiftUI
 final class SidePadApp: NSObject, NSApplicationDelegate {
     private var controller: PanelController?
     private var monitor: EdgeTriggerMonitor?
-    private let settingsNavigation = SettingsNavigation()
-    private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
 
     static func main() {
@@ -175,38 +173,20 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
 
     private func select(_ selection: WorkspaceSelection) {
         guard let controller else { return }
+        if controller.presentation.mode == .window && !controller.settings.dismiss() { return }
         if controller.store.selection == selection, case .web = selection {
             controller.webContent.select(selection, store: controller.store)
         } else { controller.store.navigate(to: selection, composing: controller.activeWindow.hasMarkedInput) }
         showWorkspace()
     }
 
-    @objc private func showNotionSettings() {
-        settingsNavigation.page = .notion
-        showSettings()
-    }
+    @objc private func showNotionSettings() { presentSettings(.notion) }
+    @objc private func showAISettings() { presentSettings(.ai) }
+    @objc private func showSettings() { presentSettings(nil) }
 
-    @objc private func showAISettings() {
-        settingsNavigation.page = .ai
-        showSettings()
-    }
-
-    @objc private func showSettings() {
-        guard let controller else { return }
-        if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            window.title = "SidePad Settings"
-            window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: 480, height: 400)
-            window.contentView = NSHostingView(rootView: SettingsView(store: controller.store, aiSettings: controller.aiSettings,
-                attachments: controller.attachments, navigation: settingsNavigation)
-                .environmentObject(controller.presentation))
-            window.center()
-            settingsWindow = window
-        }
-        settingsWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+    private func presentSettings(_ page: SettingsNavigation.Page?) {
+        controller?.settings.show(page)
+        NSApp.activate()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

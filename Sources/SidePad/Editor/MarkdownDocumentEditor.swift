@@ -14,6 +14,7 @@ struct MarkdownDocumentEditor: View {
     @StateObject private var handle = MarkdownEditorHandle()
     @State private var source = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.workspaceCovered) private var covered
 
     init(text: Binding<String>, documentID: String, label: String, minimumHeading: Int = 1,
          readOnly: Bool = false, onEditingChanged: @escaping (Bool) -> Void = { _ in }) {
@@ -63,7 +64,7 @@ struct MarkdownDocumentEditor: View {
             .font(PadStyle.body)
             .padding(.horizontal, PadStyle.smallGap)
             MarkdownScrollView(text: $text, documentID: documentID, label: label,
-                               minimumHeading: minimumHeading, readOnly: readOnly || !enabled,
+                               minimumHeading: minimumHeading, readOnly: readOnly || (!enabled && !covered),
                                source: source, handle: handle, onEditingChanged: onEditingChanged)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 2).padding(.bottom, 2)
@@ -112,6 +113,7 @@ private struct MarkdownScrollView: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? MarkdownTextView else { return }
+        scroll.isHidden = context.environment.workspaceCovered
         view.setAccessibilityLabel(label)
         view.update(documentID: documentID, text: text, source: source, minimumHeading: minimumHeading,
                     readOnly: readOnly, onChange: { [binding = $text] in binding.wrappedValue = $0 },
