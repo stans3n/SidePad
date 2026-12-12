@@ -81,24 +81,7 @@ struct ThreadMemoryActions: View {
             Button("Log Progress…") { presentation = .log }
                 .disabled(threads.isReadOnly || workspace.isReadOnly || viewState.isDirty(thread.id) || thread.status == .archived)
             Divider()
-            Button("Preview Context") { presentation = .context }
-            Button("Copy Context") {
-                perform {
-                    try ProgressContextExport.copy(coordinator.contextMarkdown(threadID: thread.id))
-                    viewState.feedback = "Saved context copied."
-                }
-            }
-            Button("Export Codex Handoff…") {
-                perform {
-                    let markdown = try coordinator.contextMarkdown(threadID: thread.id)
-                    ProgressContextExport.save(markdown, title: thread.title) { result in
-                        switch result {
-                        case .success: viewState.feedback = "Handoff exported."
-                        case let .failure(error): viewState.errorMessage = error.localizedDescription
-                        }
-                    }
-                }
-            }
+            Button("Review Private Snapshot…") { presentation = .context }
         } label: { Image(systemName: "square.and.arrow.up").padIcon("Progress and handoff") }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
         .help("Log progress, preview or export context").accessibilityLabel("Progress and handoff")
@@ -107,11 +90,6 @@ struct ThreadMemoryActions: View {
                 coordinator: coordinator, viewState: viewState,
                 startLogging: mode == .log, startInContext: mode == .context)
         }
-    }
-
-    private func perform(_ action: () throws -> Void) {
-        viewState.errorMessage = nil
-        do { try action() } catch { viewState.errorMessage = error.localizedDescription }
     }
 }
 
@@ -173,8 +151,8 @@ struct ProgressMemorySheet: View {
             } else {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(title).font(PadStyle.title).lineLimit(2)
-                        Text(task == nil ? "Thread progress" : "Task progress")
+                        Text(task?.kind?.rawValue ?? title).font(PadStyle.title).lineLimit(2)
+                        Text(task == nil ? "Thread progress" : task?.isAction == true ? "Task progress" : "Saved item")
                             .font(PadStyle.secondary).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -183,23 +161,21 @@ struct ProgressMemorySheet: View {
                 HStack(spacing: 10) {
                     Button("Log Progress…", action: beginLog).disabled(!canLog)
                     Spacer(minLength: 0)
-                    Menu("Context") {
-                        Button("Preview Context") { perform { context = try contextMarkdown() } }
-                        Button("Copy Context") {
-                            perform { try ProgressContextExport.copy(contextMarkdown()); feedback = "Saved context copied." }
+                    if let context {
+                        Button("Copy Snapshot") {
+                            perform { try ProgressContextExport.copy(context); feedback = "Copied on this Mac." }
                         }
-                        Button("Export Codex Handoff…") {
-                            perform {
-                                ProgressContextExport.save(try contextMarkdown(), title: title) { result in
-                                    switch result {
-                                    case .success: feedback = "Handoff exported."
-                                    case let .failure(value): error = value.localizedDescription
-                                    }
+                        Button("Save As…") {
+                            ProgressContextExport.save(context, title: "Private-SidePad") { result in
+                                switch result {
+                                case .success: feedback = "Private snapshot exported."
+                                case let .failure(value): error = value.localizedDescription
                                 }
                             }
                         }
+                    } else {
+                        Button("Review Private Snapshot…") { perform { context = try contextMarkdown() } }.disabled(isMissing)
                     }
-                    .disabled(isMissing)
                 }
                 .controlSize(.small)
                 if thread?.status == .archived {
@@ -216,12 +192,14 @@ struct ProgressMemorySheet: View {
                     Spacer()
                 } else if let context {
                     HStack {
-                        Text("Codex Handoff preview").font(.caption.weight(.semibold))
+                        Text("Private snapshot").font(.caption.weight(.semibold))
                         Spacer()
                         Button("Back to History") { self.context = nil }.controlSize(.small).keyboardShortcut(.cancelAction)
                     }
+                    Text("May include paths, IDs, task titles, notes and recorded inputs. Review before sharing. Other apps can read the clipboard.")
+                        .font(PadStyle.secondary).foregroundStyle(.secondary)
                     ScrollView {
-                        Text(context).font(.system(.caption, design: .monospaced))
+                        Text(verbatim: context).font(.system(.caption, design: .monospaced))
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 } else {
@@ -230,7 +208,13 @@ struct ProgressMemorySheet: View {
                             .frame(maxHeight: 160)
                     }
                     .font(PadStyle.secondary)
-                    if let task {
+                    if let task, !task.isAction {
+                        ScrollView {
+                            Text(verbatim: task.title).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(minHeight: 80, maxHeight: 190)
+                    } else if let task {
                         HStack {
                             Text(task.isCompleted ? "Task is currently complete" : "Task is currently open")
                                 .font(PadStyle.secondary).foregroundStyle(.secondary)
@@ -487,9 +471,9 @@ private struct ProgressSnapshotFields: View {
 }
 
 @MainActor
-private enum ProgressContextExport {
+enum ProgressContextExport {
     static func copy(_ markdown: String) throws {
-        NSPasteboard.general.clearContents()
+        NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
         guard NSPasteboard.general.setString(markdown, forType: .string) else {
             throw TaskLinkError.invalid("macOS could not copy the context. Try exporting it to a Markdown file.")
         }
@@ -497,14 +481,15 @@ private enum ProgressContextExport {
 
     static func save(_ markdown: String, title: String, completion: @escaping (Result<Void, Error>) -> Void) {
         let panel = NSSavePanel()
-        panel.title = "Export Codex Handoff"
+        panel.title = "Save Local Markdown"
+        panel.message = "Choose a new filename outside cloud storage. Existing files are protected."
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         panel.canCreateDirectories = true
         let name = String(title.prefix(80)).components(separatedBy: CharacterSet(charactersIn: "/:\n\r")).joined(separator: "-")
         panel.nameFieldStringValue = "\(name.isEmpty ? "SidePad" : name)-handoff.md"
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let url = panel.url else { return }
-            do { try markdown.write(to: url, atomically: true, encoding: .utf8); completion(.success(())) }
+            do { try PrivateMarkdownFile.write(markdown, to: url); completion(.success(())) }
             catch { completion(.failure(error)) }
         }
         if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: finish) }
