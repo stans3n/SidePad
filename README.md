@@ -22,7 +22,7 @@ Swift Package Manager builds the app using Apple frameworks. A single SwiftUI tr
 
 ## Installation & Usage
 
-Run these commands in a checkout containing Phase II. Use Xcode 26 or later for the macOS 26 SDK. The deployment target is macOS 14. The current build and demo were verified on macOS 26.
+Both SidePad and V2 Demo require macOS 26.0 or later. Build with Xcode 26 or later and a macOS 26 or newer SDK. The package uses Swift 5 language mode.
 
 ```sh
 sh scripts/build-threads-app.sh

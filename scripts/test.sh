@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Developer ]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
+. scripts/toolchain.sh
 developer_dir=${DEVELOPER_DIR:-$(xcode-select -p)}
 # CLT ships Testing but this SwiftPM version does not discover its framework path.
 if [ -d "$developer_dir/Library/Developer/Frameworks/Testing.framework" ]; then

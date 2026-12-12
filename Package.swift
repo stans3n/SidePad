@@ -5,7 +5,7 @@ import Foundation
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let package = Package(
     name: "SidePad",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS("26.0")],
     products: [.executable(name: "SidePad", targets: ["SidePad"])],
     targets: [
         .executableTarget(name: "SidePad", resources: [.process("Resources/AI")], linkerSettings: [
