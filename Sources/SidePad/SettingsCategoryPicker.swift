@@ -5,8 +5,21 @@ struct SettingsCategoryPicker: View {
     @Binding var page: SettingsNavigation.Page
     var body: some View {
         SettingsChoices(title: tr("Settings category"), selection: $page,
-            choices: SettingsNavigation.Page.allCases.map { ($0, tr($0.rawValue)) }, category: true)
+            choices: SettingsNavigation.Page.allCases.map { ($0, tr($0.rawValue)) })
             .frame(maxWidth: Localization.shared.resolved == .english ? 416 : 312)
+    }
+}
+
+/// Allocate by the widest (selected) label. Changing selection never shifts
+/// a neighbour. The AppKit hit map and the SwiftUI overlay use the same edges.
+enum CategoryLayout {
+    static func widths(_ labels: [String], in width: CGFloat) -> [CGFloat] {
+        guard !labels.isEmpty else { return [] }
+        let font = NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .semibold)
+        let minimum = labels.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 8 }
+        let total = minimum.reduce(0, +)
+        let extra = max(0, width - total) / CGFloat(minimum.count)
+        return minimum.map { $0 * min(1, max(0, width) / total) + extra }
     }
 }
 
@@ -16,8 +29,8 @@ struct SettingsChoices<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let choices: [(Value, String)]
-    var category = false
     @State private var hovered: Int?
+    @State private var pressed: Int?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
@@ -26,33 +39,32 @@ struct SettingsChoices<Value: Hashable>: View {
         let labels = choices.map(\.1)
         let current = choices.firstIndex { $0.0 == selection } ?? 0
         SegmentHost(title: title, labels: labels, selected: current,
-                    hover: { hovered = $0 }, choose: { selection = choices[$0].0 })
-            .frame(height: category ? 36 : 32)
+                    hover: { hovered = $0 }, press: { pressed = $0 }, choose: { selection = choices[$0].0 })
+            .frame(height: PadStyle.controlHeight)
             .clipShape(Capsule().inset(by: 1))
             .overlay {
                 GeometryReader { proxy in
-                    let width = proxy.size.width / CGFloat(choices.count)
+                    let widths = CategoryLayout.widths(labels, in: proxy.size.width)
                     HStack(spacing: 0) {
                         ForEach(choices.indices, id: \.self) { index in
                             let selected = index == current
                             Text(verbatim: labels[index])
                                 .font(PadStyle.body.weight(selected ? .semibold : .regular))
-                                .lineLimit(1).minimumScaleFactor(0.80)
+                                .lineLimit(1)
                                 .foregroundStyle(Color.primary.opacity(enabled ? 1 : 0.45))
                                 .padding(.horizontal, 4)
-                                .frame(width: width, height: proxy.size.height)
+                                .frame(width: widths[index], height: proxy.size.height)
                                 .background {
                                     Capsule()
-                                        .fill(selected ? Color.primary.opacity(scheme == .dark ? 0.19 : 0.12)
+                                        .fill(pressed == index && enabled ? Color.primary.opacity(0.21) : selected ? Color.primary.opacity(scheme == .dark ? 0.19 : 0.12)
                                               : hovered == index && enabled ? PadStyle.hover : .clear)
                                         .overlay {
                                             if selected && contrast == .increased { Capsule().strokeBorder(.primary) }
                                         }
-                                        .padding(category ? 1 : 2)
+                                        .padding(1)
                                 }
                         }
                     }
-                    .background(category ? Color.clear : PadStyle.press, in: Capsule())
                     .background(PadStyle.document, in: Capsule())
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -66,6 +78,7 @@ private struct SegmentHost: NSViewRepresentable {
     let labels: [String]
     let selected: Int
     let hover: (Int?) -> Void
+    let press: (Int?) -> Void
     let choose: (Int) -> Void
 
     func makeNSView(context: Context) -> NSView {
@@ -73,7 +86,7 @@ private struct SegmentHost: NSViewRepresentable {
         let control = SettingsSegments(frame: mount.bounds)
         control.autoresizingMask = [.width, .height]
         control.segmentCount = labels.count
-        control.segmentDistribution = .fillEqually
+        control.segmentDistribution = .fill
         control.trackingMode = .selectOne
         control.focusRingType = .exterior
         control.target = control
@@ -90,6 +103,8 @@ private struct SegmentHost: NSViewRepresentable {
             control.setLabel(label, forSegment: i)
         }
         if control.selectedSegment != selected { control.selectedSegment = selected }
+        control.adjustWidths()
+        control.press = press
         control.hover = hover
         control.choose = choose
     }
@@ -98,6 +113,7 @@ private struct SegmentHost: NSViewRepresentable {
 final class SettingsSegments: NSSegmentedControl {
     var choose: ((Int) -> Void)?
     var hover: ((Int?) -> Void)?
+    var press: ((Int?) -> Void)?
     private var pointerArea: NSTrackingArea?
 
     override func updateTrackingAreas() {
@@ -113,7 +129,20 @@ final class SettingsSegments: NSSegmentedControl {
     override func mouseMoved(with event: NSEvent) { hover?(hit(event)) }
     override func mouseExited(with event: NSEvent) { hover?(nil) }
 
-    private var pressed: Int?
+    private var pressed: Int? { didSet { if oldValue != pressed { press?(pressed) } } }
+    private var widths: [CGFloat] = []
+    override func layout() {
+        super.layout()
+        adjustWidths()
+    }
+    func adjustWidths() {
+        guard segmentCount > 0, bounds.width > 0 else { return }
+        let labels = (0..<segmentCount).map { label(forSegment: $0) ?? "" }
+        let proposed = CategoryLayout.widths(labels, in: bounds.width)
+        guard proposed != widths else { return }
+        widths = proposed
+        for (index, value) in proposed.enumerated() { setWidth(value, forSegment: index) }
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var focusRingMaskBounds: NSRect { bounds }
@@ -135,7 +164,13 @@ final class SettingsSegments: NSSegmentedControl {
     private func hit(_ event: NSEvent) -> Int? {
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else { return nil }
-        return Int(point.x * CGFloat(segmentCount) / max(1, bounds.width))
+        adjustWidths()
+        var boundary = bounds.minX
+        for (index, width) in widths.enumerated() {
+            boundary += width
+            if point.x < boundary { return index }
+        }
+        return nil
     }
     override func mouseDown(with event: NSEvent) { pressed = isEnabled ? hit(event) : nil }
     override func mouseDragged(with event: NSEvent) {

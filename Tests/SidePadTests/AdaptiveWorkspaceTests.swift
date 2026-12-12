@@ -255,7 +255,7 @@ struct AdaptiveWorkspaceTests {
             let categories = try #require(views(SettingsSegments.self, in: host).first)
             let window = c.window
             #expect(categories.acceptsFirstMouse(for: nil) && categories.segmentCount == 4)
-            #expect(categories.trackingMode == .selectOne && categories.segmentDistribution == .fillEqually)
+            #expect(categories.trackingMode == .selectOne && categories.segmentDistribution == .fill)
             #expect(categories.bounds.height == 36)
             for (i, page) in SettingsNavigation.Page.allCases.enumerated() {
                 #expect(categories.label(forSegment: i) == tr(page.rawValue))
@@ -297,6 +297,47 @@ struct AdaptiveWorkspaceTests {
             try await settle(c)
             #expect(c.settings.navigation.page == .notion && categories.selectedSegment == 1)
             #expect(window.firstResponder === categories && c.settings.host === host && count() == 0)
+        }
+    }
+
+    @Test func categoryWidthsAndSiteMenuUseTheirContent() async throws {
+        let labels = ["General", "Notion", "AI Capture", "Attachments"]
+        for width in [CGFloat(316), 380, 416] {
+            let widths = CategoryLayout.widths(labels, in: width)
+            #expect(widths[3] > widths[0] && widths[2] > widths[1])
+            #expect(abs(widths.reduce(0, +) - width) < 0.01)
+        }
+        try await fixture { c, _ in
+            let store = c.store
+            #expect(store.addWebsite(name: "B", urlText: "b.example") == nil)
+            #expect(store.addWebsite(name: "A", urlText: "a.example") == nil)
+            let menu = SidePadApp().websiteMenu(for: store)
+            #expect(menu.items.map(\.title) == ["ChatGPT", "B", "A"])
+            #expect(menu.items.map(\.state) == [.off, .off, .on])
+            #expect(menu.items.compactMap { $0.representedObject as? UUID } == store.webItems.map(\.id))
+            for kind in CreationKind.allCases {
+                #expect(kind.symbol?.size == CGSize(width: 16, height: 16))
+            }
+        }
+    }
+
+    @Test func projectAndInboxActionsPersistTheirActualTargets() async throws {
+        try await fixture { c, _ in
+            c.store.selection = .threads
+            try await settle(c)
+            let coordinator = c.threadsCoordinator
+            #expect(coordinator.selectedThreadID == nil && c.threads.threads.isEmpty)
+            let inbox = try coordinator.addTask(title: "Inbox", threadID: coordinator.selectedThreadID)
+            let project = try coordinator.createThread(title: "Field notes", parentID: nil)
+            c.threadsViewState.open(project, coordinator: coordinator)
+            let linked = try coordinator.addTask(title: "Linked", threadID: coordinator.selectedThreadID)
+            let child = try coordinator.createThread(title: "Child", parentID: project)
+            try await settle(c)
+            let copy = WorkspaceStore(defaults: c.store.defaults)
+            #expect(copy.tasks.first(where: { $0.id == inbox })?.threadID == nil)
+            #expect(copy.inboxTasks.contains { $0.id == inbox })
+            #expect(copy.tasks.first(where: { $0.id == linked })?.threadID == project)
+            #expect(c.threads.threads.first(where: { $0.id == child })?.parentID == project)
         }
     }
 }

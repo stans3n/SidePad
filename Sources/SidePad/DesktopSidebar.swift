@@ -87,14 +87,14 @@ final class DesktopSidebar: NSObject {
         let available = !trafficLights.isNull && mount.bounds.intersects(trafficLights)
         let x = available ? trafficLights.maxX + 9 : 12
         let y = available ? trafficLights.midY : mount.bounds.maxY - 18
-        button.frame = NSRect(x: x, y: min(mount.bounds.maxY - 30, y - 15), width: 34, height: 30)
+        button.frame = NSRect(x: x, y: min(mount.bounds.maxY - 32, y - 16), width: 34, height: 32)
         let inset = max(32, ceil(mount.bounds.maxY - button.frame.minY + 2))
         if presentation.titleInset != inset { presentation.titleInset = inset }
     }
 
     func updateLabel(expanded: Bool) {
         let label = expanded ? tr("Hide Sidebar") : tr("Show Sidebar")
-        button.toolTip = label + "  ⌃⌘S"
+        button.toolTip = label + "  ⌃⌘S" + (expanded ? "" : "\n" + tr("Hover at the left edge to peek."))
         button.setAccessibilityLabel(label)
         let image = NSImage(size: NSSize(width: 20, height: 16), flipped: false) { _ in
             NSColor.labelColor.setStroke()

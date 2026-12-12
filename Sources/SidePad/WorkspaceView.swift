@@ -72,37 +72,32 @@ struct WebsiteIconTarget: NSViewRepresentable {
     let tooltip: String
     let leftClick: () -> Void
     let rightClick: () -> Void
-    func makeNSView(context: Context) -> WebsiteIconView {
-        let view = WebsiteIconView()
-        view.leftClick = leftClick
-        view.rightClick = rightClick
-        view.setAccessibilityLabel(label)
-        view.setAccessibilitySelected(selected)
-        view.toolTip = tooltip
-        return view
-    }
+    let pressed: (Bool) -> Void
+    func makeNSView(context: Context) -> WebsiteIconView { WebsiteIconView() }
     func updateNSView(_ view: WebsiteIconView, context: Context) {
         view.leftClick = leftClick
         view.rightClick = rightClick
+        view.pressed = pressed
+        view.isEnabled = context.environment.isEnabled
         view.setAccessibilityLabel(label)
         view.setAccessibilitySelected(selected)
         view.toolTip = tooltip
     }
 }
 
-final class WebsiteIconView: NSButton {
+final class WebsiteIconView: NavigationHitButton {
     var leftClick: (() -> Void)?
     var rightClick: (() -> Void)?
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         isBordered = false
+        (cell as? NSButtonCell)?.highlightsBy = []
         title = ""
         target = self
         action = #selector(open)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     @objc private func open() { leftClick?() }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func rightMouseDown(with event: NSEvent) { rightClick?() }
 }
 
@@ -130,6 +125,7 @@ enum AddMenuPlacement {
 struct RailActionMenu: NSViewRepresentable {
     let leadingRail: Bool
     let interaction: (Bool) -> Void
+    let pressed: (Bool) -> Void
     let captureFocus: (WorkspaceFocus?) -> Void
     let addTask: () -> Void
     let addWebsite: () -> Void
@@ -141,13 +137,14 @@ struct RailActionMenu: NSViewRepresentable {
         view.isEnabled = context.environment.isEnabled
         view.leadingRail = leadingRail
         view.interaction = interaction
+        view.pressed = pressed
         view.captureFocus = captureFocus
         view.addTask = addTask
         view.addWebsite = addWebsite
     }
 }
 
-final class RailActionButton: NSButton {
+final class RailActionButton: NavigationHitButton {
     var leadingRail = true
     var interaction: ((Bool) -> Void)?
     var captureFocus: ((WorkspaceFocus?) -> Void)?
@@ -157,12 +154,12 @@ final class RailActionButton: NSButton {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         isBordered = false
+        (cell as? NSButtonCell)?.highlightsBy = []
         title = ""
         target = self
         action = #selector(openMenu)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     @objc private func openMenu() {
         guard isEnabled, let window, !window.hasMarkedInput else { return }
@@ -170,8 +167,11 @@ final class RailActionButton: NSButton {
         let center = NSPoint(x: rect.midX, y: rect.midY)
         guard let screen = WindowGeometry.screen(containing: center) ?? window.screen else { return }
         let menu = NSMenu()
-        menu.addItem(withTitle: tr("Add Task…"), action: #selector(selectTask), keyEquivalent: "").target = self
-        menu.addItem(withTitle: tr("Add Website…"), action: #selector(selectWebsite), keyEquivalent: "").target = self
+        for (kind, action) in [(CreationKind.task, #selector(selectTask)), (.website, #selector(selectWebsite))] {
+            let item = menu.addItem(withTitle: kind.title, action: action, keyEquivalent: "")
+            item.target = self
+            item.image = kind.symbol
+        }
         menu.update()
         let frame = AddMenuPlacement.frame(button: rect, menu: menu.size,
             screen: screen.visibleFrame, leadingRail: leadingRail)
@@ -220,7 +220,9 @@ struct WorkspaceView: View {
     let preferredTodayHeight: (CGFloat) -> Void
     let actionMenuInteraction: (Bool) -> Void
     let dismissSidebar: () -> Void
-    @State private var addHovered = false
+    @State private var addTracking = false
+    @State private var addPressed = false
+    @State private var pressedSite: UUID?
     @State private var menuFocus: WorkspaceFocus?
     @State private var creation: CreationRequest?
     @State private var closing: CreationRequest?
@@ -259,6 +261,7 @@ struct WorkspaceView: View {
                 sidebar.background(PadStyle.surface.shadow(color: .black.opacity(0.20), radius: 12, x: 3))
             }
         }
+        .onReceive(presentation.createItem, perform: create)
         .onReceive(presentation.websiteControls) {
             guard !covered, case let .web(id) = store.selection, let item = store.webItem(id: id) else { return }
             showCurrentWebsiteControls(for: item, fromMenu: true)
@@ -412,18 +415,18 @@ struct WorkspaceView: View {
     private var navigation: some View {
         ScrollView {
             VStack(spacing: isEdge ? RailMetrics.itemSpacing : 3) {
-                navigationButton("checkmark.circle", tr("Today"), selected: !covered && store.selection == .today) {
+                navigationButton("calendar", tr("Today"), selected: !covered && store.selection == .today) {
                     select(.today)
                 }
-                navigationButton("list.bullet", tr("Tasks"), selected: !covered && store.selection == .tasks) {
+                navigationButton("checklist", tr("Tasks"), selected: !covered && store.selection == .tasks) {
                     select(.tasks)
                 }
-                navigationButton("point.3.connected.trianglepath.dotted", tr("Threads"),
+                navigationButton("folder", tr("Projects"),
                                  selected: !covered && store.selection == .threads) { select(.threads) }
                 if isEdge {
                     Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
                 } else {
-                    Text(tr("Websites")).font(PadStyle.metadata.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(tr("Websites")).font(PadStyle.secondary.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 12).padding(.top, 17).padding(.bottom, 3)
                         .accessibilityAddTraits(.isHeader)
@@ -435,6 +438,11 @@ struct WorkspaceView: View {
         .frame(maxHeight: .infinity)
     }
 
+    private var selectionEdge: HorizontalEdge? {
+        guard isEdge else { return nil }
+        return leadingRail ? .leading : .trailing
+    }
+
     @ViewBuilder private var bottomActions: some View {
         let left = store.side == .left
         let symbol = left ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled"
@@ -443,24 +451,29 @@ struct WorkspaceView: View {
                          isEdge ? tr("Expand into Window") : attach, action: changeMode)
         actionLabel("plus", tr("Add"))
             .accessibilityHidden(true)
-            .background(addHovered ? PadStyle.hover : .clear, in: PadStyle.shape)
             .overlay {
-                RailActionMenu(leadingRail: leadingRail, interaction: actionMenuInteraction,
+                RailActionMenu(leadingRail: leadingRail, interaction: { active in
+                    addTracking = active
+                    actionMenuInteraction(active)
+                }, pressed: { addPressed = $0 },
                     captureFocus: { menuFocus = $0 },
                     addTask: { create(.task) }, addWebsite: { create(.website) })
                     .frame(width: actionWidth, height: actionHeight)
             }
-            .onHover { addHovered = $0 }
-            .disabled(store.isReadOnly).opacity(store.isReadOnly ? 0.48 : 1)
+            .modifier(NavigationSurface(pressed: addTracking || addPressed))
+            .disabled(store.isReadOnly)
         navigationButton("gearshape", tr("Settings"), selected: covered, action: settings)
     }
 
     private func actionLabel(_ symbol: String, _ title: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).font(PadStyle.icon).frame(width: 22)
+            Image(systemName: symbol).font(PadStyle.icon).frame(width: PadStyle.symbolColumn)
             if !isEdge {
                 Text(title).lineLimit(1)
                 Spacer(minLength: 0)
+                if symbol == "plus" {
+                    Image(systemName: "chevron.right").font(PadStyle.metadata.weight(.semibold)).foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.horizontal, isEdge ? 0 : 10)
@@ -472,13 +485,10 @@ struct WorkspaceView: View {
         Button(action: action) {
             actionLabel(symbol, title)
                 .font(selected ? PadStyle.body.weight(.semibold) : PadStyle.body)
-                .foregroundStyle(isEdge && selected ? Color.accentColor : Color.primary)
-                .overlay(alignment: .leading) {
-                    if selected && isEdge { Capsule().fill(Color.accentColor).frame(width: 3, height: 14) }
-                }
-                .background(selected && !isEdge ? PadStyle.press : .clear, in: PadStyle.shape)
+                .foregroundStyle(.primary)
         }
-        .buttonStyle(PadRowStyle(selected: selected && isEdge)).help(title).accessibilityLabel(title)
+        .buttonStyle(NavigationStyle(selected: selected, marker: selectionEdge))
+        .help(title).accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityRemoveTraits(selected ? [] : .isSelected)
     }
@@ -503,11 +513,11 @@ struct WorkspaceView: View {
         let sleeping = !webContent.isActive(item.id)
         let height = isEdge ? RailMetrics.itemHeight : PadStyle.controlHeight
         let tooltip = item.name + (sleeping ? tr(" — Sleeping; click to wake")
-            : selected ? tr(" — Click again for website controls") : "")
+            : selected ? tr(" — Click again for website controls") + "  ⌃⌘W" : "")
         return ZStack {
             HStack(spacing: 10) {
                 FaviconView(item: item)
-                    .frame(width: 22)
+                    .frame(width: PadStyle.symbolColumn)
                     .overlay(alignment: .bottomTrailing) {
                         if sleeping && !named {
                             Image(systemName: "moon.fill").font(.system(size: 9))
@@ -515,7 +525,8 @@ struct WorkspaceView: View {
                         }
                     }
                 if named {
-                    Text(verbatim: item.name).lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: item.name).font(PadStyle.body.weight(selected ? .semibold : .regular))
+                        .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     if selected && !sleeping { Image(systemName: "ellipsis").foregroundStyle(.secondary) }
                     if sleeping { Image(systemName: "moon.fill").font(PadStyle.metadata).foregroundStyle(.secondary) }
@@ -523,13 +534,14 @@ struct WorkspaceView: View {
             }
             .padding(.horizontal, named ? 10 : 0)
             .frame(width: width, height: height)
-            .background(selected ? (isEdge ? PadStyle.selection : PadStyle.press) : .clear, in: PadStyle.shape)
             .accessibilityHidden(true)
             WebsiteIconTarget(label: tooltip, selected: selected, tooltip: tooltip,
                 leftClick: { handleWebsiteRail(item, rightClick: false) },
-                rightClick: { handleWebsiteRail(item, rightClick: true) })
+                rightClick: { handleWebsiteRail(item, rightClick: true) },
+                pressed: { pressedSite = $0 ? item.id : nil })
                 .frame(width: width, height: height)
         }
+        .modifier(NavigationSurface(selected: selected, pressed: pressedSite == item.id, marker: selectionEdge))
         .popover(isPresented: Binding(get: { !popoverFromMenu && popoverWebID == item.id },
                                       set: { if !$0 { popoverWebID = nil } }),
                  arrowEdge: leadingRail ? .trailing : .leading) { websitePopover(item) }
@@ -544,10 +556,10 @@ struct WorkspaceView: View {
                     .frame(width: 12, height: 12)
                     .frame(width: hit, height: RailMetrics.itemHeight)
             }
-            .buttonStyle(PadRowStyle()).help(tr("Hide panel")).accessibilityLabel(tr("Hide panel"))
+            .buttonStyle(NavigationStyle()).help(tr("Hide panel")).accessibilityLabel(tr("Hide panel"))
             if store.placement != .floating {
                 navigationButton(store.autoHide ? "pin.slash" : "pin.fill",
-                                 store.autoHide ? tr("Pin panel") : tr("Turn on Auto Hide")) { store.autoHide.toggle() }
+                                 store.autoHide ? tr("Keep panel open") : tr("Resume auto-hide")) { store.autoHide.toggle() }
                     .accessibilityValue(store.autoHide ? tr("Auto Hide") : tr("Pinned"))
             }
             moveRegion.frame(width: hit, height: RailMetrics.gripHeight)
@@ -883,16 +895,17 @@ struct TaskRow: View {
         Button(action: activateTitle) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: task.title)
+                    .font(PadStyle.body)
                     .strikethrough(task.isCompleted)
                     .foregroundStyle(task.isCompleted ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
                 if store.selection != .today, let date = task.scheduled, date != store.today {
                     Text(tr("Planned {0}", date.localNoon.display(time: .omitted)))
-                        .font(PadStyle.metadata).foregroundStyle(.secondary)
+                        .font(PadStyle.secondary).foregroundStyle(.secondary)
                 }
                 if task.isAction, let due = task.dueDate {
                     Text(tr("Due {0}", due.display(time: .omitted)))
-                        .font(PadStyle.metadata).foregroundStyle(.secondary)
+                        .font(PadStyle.secondary).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1222,7 +1235,7 @@ struct WebControlsView: View {
                 FaviconView(item: item)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name).font(.headline)
-                    Text(item.url.host ?? item.url.absoluteString).font(.caption).foregroundStyle(.secondary)
+                    Text(item.url.host ?? item.url.absoluteString).font(PadStyle.secondary).foregroundStyle(.secondary)
                 }
                 Spacer()
             }

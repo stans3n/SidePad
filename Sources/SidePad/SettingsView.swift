@@ -25,7 +25,7 @@ struct SettingsView: View {
     @State private var width: CGFloat = 0
 
     var body: some View {
-        let stacked = width < (Localization.shared.resolved == .english ? 774 : 640)
+        let stacked = width < (Localization.shared.resolved == .english ? 788 : 660)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 HStack(spacing: 8) {
@@ -63,11 +63,7 @@ struct SettingsView: View {
         HStack(spacing: 8) {
             if inline {
                 Button(action: back) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "chevron.left").accessibilityHidden(width >= 440)
-                        if width >= 440 { Text(tr("Back")) }
-                    }.padding(.horizontal, 6).frame(minWidth: 28, minHeight: 32)
-                        .accessibilityLabel(tr("Back"))
+                    Image(systemName: "chevron.left").padIcon(tr("Back"))
                 }.buttonStyle(PadRowStyle()).keyboardShortcut("[", modifiers: .command)
             }
             Text(tr("Settings")).font(PadStyle.title).accessibilityAddTraits(.isHeader)
@@ -89,16 +85,10 @@ struct SettingsView: View {
             }
             Section(tr("Panel")) {
                 PanelLevelToggle()
-                SettingsRow(title: tr("Dock edge")) {
-                    SettingsChoices(title: tr("Dock edge"), selection: $store.side,
-                        choices: [(.left, tr("Left")), (.right, tr("Right"))])
-                        .frame(width: 146)
-                }
-                SettingsRow(title: tr("Rail width")) {
-                    SettingsChoices(title: tr("Rail width"), selection: $store.railWidthPreference,
-                        choices: [(.minimal, tr("Minimal")), (.compact, tr("Compact")), (.standard, tr("Standard"))])
-                        .frame(width: Localization.shared.resolved == .english ? 222 : 186)
-                }
+                SettingsMenuRow(title: tr("Dock edge"), selection: $store.side,
+                    choices: [(.left, tr("Left")), (.right, tr("Right"))])
+                SettingsMenuRow(title: tr("Rail width"), selection: $store.railWidthPreference,
+                    choices: [(.minimal, tr("Minimal")), (.compact, tr("Compact")), (.standard, tr("Standard"))])
                 Toggle(tr("Auto-hide when docked"), isOn: $store.autoHide)
                 if store.autoHide {
                     SettingsMenuRow(title: tr("Hide when"), selection: $store.hideUntilExternalClick,
@@ -109,8 +99,11 @@ struct SettingsView: View {
                 }
             }
             Section(tr("Websites")) {
-                Button(tr("Reset Website Size")) { store.webSize = nil; store.webHeightRatio = nil }
-                    .disabled(store.webHeightRatio == nil && store.webSize == nil)
+                SettingsRow(title: tr("Website window size")) {
+                    Button(tr("Restore Defaults")) { store.webSize = nil; store.webHeightRatio = nil }
+                        .buttonStyle(.bordered)
+                        .disabled(store.webHeightRatio == nil && store.webSize == nil)
+                }
             }
         }
     }

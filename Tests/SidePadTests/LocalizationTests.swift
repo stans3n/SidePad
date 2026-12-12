@@ -39,7 +39,7 @@ struct LocalizationTests {
         #expect(lang.message("Task change was not saved: Task storage is read-only.") == "任务更改未保存。任务存储为只读。")
         #expect(lang.text("{0} remaining", values: ["5"]) == "还剩 5 项")
         #expect(lang.text("Unknown fallback") == "Unknown fallback")
-        for key in ["Today", "Tasks", "Threads", "General", "AI Capture", "Attachments", "Language",
+        for key in ["Today", "Tasks", "Projects", "Threads", "General", "AI Capture", "Attachments", "Language",
                     "About SidePad", "Quit SidePad", "Show Sidebar", "Hide Sidebar", "Hide when",
                     "On outside click", "After pointer leaves", "Website controls", "Sleep Now",
                     "Settings…", "Offline", "Sync paused", "Choose a day", "Undo", "Add Task or Website"] {

@@ -74,7 +74,7 @@ enum SidePadResources {
     }
 
     func text(_ key: String, values: [String] = []) -> String {
-        let pattern = resolved == .simplifiedChinese ? Self.chinese[key] ?? key : key
+        let pattern = resolved == .simplifiedChinese ? Self.chinese[key] ?? key : Self.interfaceTitle(key)
         guard !values.isEmpty else { return pattern }
         // Replace in a single pass. Values such as a document title containing
         // "{1}" or "%@" must never become another format directive.
@@ -150,9 +150,20 @@ extension Localization {
         }
     }()
 
+    /// Only translate known UI templates, before interpolating the user's
+    /// project titles, paths or provider responses. Persisted identifiers stay intact.
+    static func interfaceTitle(_ key: String) -> String {
+        guard key.contains("Thread"), chinese[key] != nil else { return key }
+        return key.replacingOccurrences(of: "Threads Attachments", with: "Attachments")
+            .replacingOccurrences(of: "Threads", with: "Projects")
+            .replacingOccurrences(of: "Thread", with: "Project")
+    }
+
     func message(_ message: String) -> String {
-        guard resolved == .simplifiedChinese else { return message }
-        if let result = Self.chinese[message] { return result }
+        if let result = Self.chinese[message] {
+            return resolved == .simplifiedChinese ? result : Self.interfaceTitle(message)
+        }
+        guard resolved == .simplifiedChinese || message.contains("Thread") else { return message }
         let original = message as NSString
         let range = NSRange(location: 0, length: original.length)
         for (key, format) in Self.formats {

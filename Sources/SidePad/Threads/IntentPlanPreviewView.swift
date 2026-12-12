@@ -67,7 +67,7 @@ struct IntentPlanPreviewView: View {
     }
     private func label(_ kind: IntentPreviewItem.Kind) -> String {
         switch kind {
-        case .newThread: tr("New Thread")
+        case .newThread: tr("New Project")
         case .newTask: tr("New Task")
         case .completedTask: tr("Completed")
         case .reopenedTask: tr("Reopened")

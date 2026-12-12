@@ -251,7 +251,7 @@ struct ThreadsView: View {
             } else {
                 navigation
                 HStack(spacing: 0) {
-                    if split {
+                    if split && !threads.threads.isEmpty {
                         ScrollViewReader { proxy in
                             ScrollView {
                                 projectBrowser.padding(.horizontal, 12).padding(.vertical, 8)
@@ -323,7 +323,6 @@ struct ThreadsView: View {
                     if let thread = selectedThread, !viewState.treeExpanded {
                         ThreadDetailView(thread: thread, workspace: workspace, threads: threads,
                             coordinator: coordinator, viewState: viewState, back: back,
-                            addTask: { sheet = .createTask(thread.id, nil) },
                             addSubtask: { sheet = .createTask(thread.id, $0) },
                             editTask: { sheet = .taskDetails($0) },
                             openTaskHistory: { sheet = .taskProgress($0) },
@@ -350,8 +349,6 @@ struct ThreadsView: View {
             .onChange(of: coordinator.selectedThreadID) { _, id in
                 if id != nil || !viewState.treeExpanded { proxy.scrollTo("pageTop", anchor: .top) }
             }
-            .animation(PadMotion.navigation.animation(reduced: reduceMotion), value: coordinator.selectedThreadID)
-            .animation(PadMotion.navigation.animation(reduced: reduceMotion), value: viewState.treeExpanded)
         }
     }
 
@@ -386,22 +383,19 @@ struct ThreadsView: View {
                         .keyboardShortcut("[", modifiers: .command)
                         .accessibilityLabel(tr("Back to {0}", destination))
                     } else {
-                        Text(tr("Threads")).font(PadStyle.title).padding(.leading, PadStyle.rowInset)
+                        Text(tr("Projects")).font(PadStyle.title).padding(.leading, PadStyle.rowInset)
                             .accessibilityAddTraits(.isHeader).allowsHitTesting(false)
                     }
                     Spacer(minLength: 0)
-                    Button(action: browse) { Image(systemName: "magnifyingglass").padIcon(tr("Search all projects")) }
-                        .buttonStyle(PadRowStyle()).keyboardShortcut("f", modifiers: .command)
-                    Menu {
-                        Button(tr("New Project…")) { sheet = .createThread(nil) }.disabled(threads.isReadOnly)
-                        if let selectedThread {
-                            Button(tr("New Child Thread…")) { sheet = .createThread(selectedThread.id) }.disabled(threads.isReadOnly)
-                            Button(tr("New Project Task…")) { sheet = .createTask(selectedThread.id, nil) }
+                    if !threads.threads.isEmpty {
+                        Button(action: browse) { Image(systemName: "magnifyingglass").padIcon(tr("Search all projects")) }
+                            .buttonStyle(NavigationStyle()).keyboardShortcut("f", modifiers: .command)
+                        Button { sheet = .createThread(nil) } label: {
+                            Image(systemName: "folder.badge.plus").padIcon(tr("New Project…"))
                         }
-                        Button(tr("New Inbox Task…")) { sheet = .createTask(nil, nil) }
-                    } label: { Image(systemName: "plus").padIcon(tr("Create a project or task")) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                        .fixedSize().accessibilityLabel(tr("Create a project or task"))
+                        .buttonStyle(NavigationStyle()).disabled(threads.isReadOnly)
+                        .accessibilityLabel(tr("New Project…"))
+                    }
                     Menu {
                         if let selectedThread {
                             Button(tr("Rename Project…")) { sheet = .rename(selectedThread.id) }
@@ -431,7 +425,8 @@ struct ThreadsView: View {
                 Text(tr("No projects yet")).font(PadStyle.heading).padding(.top, 18)
                 Text(tr("Create a project to keep notes, tasks and checkpoints together."))
                     .font(PadStyle.body).foregroundStyle(.secondary)
-                Button(tr("Create Project…")) { sheet = .createThread(nil) }
+                Button(tr("New Project…")) { sheet = .createThread(nil) }
+                    .buttonStyle(.borderedProminent)
                     .padding(.vertical, 8).disabled(threads.isReadOnly)
             } else {
                 Text(tr("Pinned Projects")).font(PadStyle.heading).foregroundStyle(.secondary)
@@ -451,19 +446,21 @@ struct ThreadsView: View {
                         }
                 }
             }
-            Divider().padding(.horizontal, PadStyle.rowInset)
-            Button(action: browse) {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder").frame(width: 18)
-                    Text(tr("All Projects"))
-                    Spacer()
-                    Text("\(threads.threads.count)").foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right").font(PadStyle.metadata)
+            if !split && !threads.threads.isEmpty {
+                Divider().padding(.horizontal, PadStyle.rowInset)
+                Button(action: browse) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder").frame(width: 18)
+                        Text(tr("All Projects"))
+                        Spacer()
+                        Text("\(threads.threads.count)").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(PadStyle.metadata)
+                    }
+                    .font(PadStyle.body).foregroundStyle(.secondary)
+                    .padding(.horizontal, PadStyle.rowInset).frame(minHeight: 40).contentShape(Rectangle())
                 }
-                .font(PadStyle.body).foregroundStyle(.secondary)
-                .padding(.horizontal, PadStyle.rowInset).frame(minHeight: 40).contentShape(Rectangle())
+                .buttonStyle(PadRowStyle())
             }
-            .buttonStyle(PadRowStyle())
         }
     }
 
@@ -475,7 +472,7 @@ struct ThreadsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(viewState.value(for: thread).title).font(PadStyle.heading).lineLimit(1)
-                        if viewState.isDirty(thread.id) { Text(tr("Draft")).font(PadStyle.metadata).foregroundStyle(.secondary) }
+                        if viewState.isDirty(thread.id) { Text(tr("Draft")).font(PadStyle.secondary).foregroundStyle(.secondary) }
                     }
                     Text(ProjectResumeProjection.next(thread: thread, tasks: workspace.tasks).displayText)
                         .font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(2)
@@ -546,7 +543,7 @@ struct ThreadsView: View {
                     if !viewState.expandedIDs.insert(row.id).inserted { viewState.expandedIDs.remove(row.id) }
                 } label: {
                     Image(systemName: viewState.expandedIDs.contains(row.id) ? "chevron.down" : "chevron.right")
-                        .font(PadStyle.metadata.weight(.medium)).frame(width: split ? 22 : 26, height: 40).contentShape(Rectangle())
+                        .font(PadStyle.metadata.weight(.medium)).frame(width: PadStyle.iconTarget, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(PadRowStyle())
                 .accessibilityLabel("\(viewState.expandedIDs.contains(row.id) ? tr("Collapse") : tr("Expand")) \(row.thread.title)")
@@ -585,7 +582,7 @@ struct ThreadsView: View {
         .padding(.leading, CGFloat(min(row.depth, 3)) * 12)
         .contextMenu {
             pinActions(row.thread)
-            Button(tr("New Child Thread…")) { sheet = .createThread(row.id) }.disabled(threads.isReadOnly)
+            Button(tr("New Subproject…")) { sheet = .createThread(row.id) }.disabled(threads.isReadOnly)
             Button(tr("Rename…")) { sheet = .rename(row.id) }.disabled(threads.isReadOnly || viewState.isDirty(row.id))
             Menu(tr("Move to")) {
                 Button(tr("Top Level")) { change(row.thread) { $0.parentID = nil } }
@@ -727,7 +724,9 @@ struct ThreadsView: View {
             }
             HStack(spacing: 4) {
                 Button { sheet = .createTask(selectedThread?.id, nil) } label: {
-                    Label(tr("New Task"), systemImage: "plus")
+                    Label(selectedThread == nil ? tr("Add to Inbox") : tr("Add to this project"),
+                          systemImage: selectedThread == nil ? "tray.and.arrow.down" : "checklist")
+                        .lineLimit(1)
                         .padding(.horizontal, 6).frame(minHeight: PadStyle.iconTarget)
                 }
                 .buttonStyle(PadRowStyle()).help(selectedThread == nil ? tr("Add to Inbox") : tr("Add to this project"))
@@ -775,7 +774,7 @@ struct ThreadsView: View {
     @ViewBuilder private func sheetContent(_ sheet: ThreadsSheet) -> some View {
         switch sheet {
         case let .createThread(parent):
-            ThreadNameSheet(title: parent == nil ? tr("New Project") : tr("New Child Thread"), initialName: "",
+            ThreadNameSheet(title: parent == nil ? tr("New Project") : tr("New Subproject"), initialName: "",
                             detail: parent.flatMap { id in threads.threads.first { $0.id == id }?.title }) { title in
                 let id = try coordinator.createThread(title: title, parentID: parent)
                 if let parent { viewState.expandedIDs.insert(parent) }
@@ -865,7 +864,6 @@ private struct ThreadDetailView: View {
     @ObservedObject var coordinator: ThreadsCoordinator
     @ObservedObject var viewState: ThreadsViewState
     let back: () -> Void
-    let addTask: () -> Void
     let addSubtask: (UUID) -> Void
     let editTask: (UUID) -> Void
     let openTaskHistory: (UUID) -> Void
@@ -987,7 +985,7 @@ private struct ThreadDetailView: View {
                     }
                 }
                 Button(action: addChild) {
-                    Label(tr("Add Child Thread"), systemImage: "folder.badge.plus")
+                    Label(tr("Add Subproject"), systemImage: "folder.badge.plus")
                         .font(PadStyle.secondary).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(PadRowStyle()).disabled(threads.isReadOnly)
             }
@@ -1019,14 +1017,14 @@ private struct ThreadDetailView: View {
             contextField(tr("Blockers"), keyPath: \.blockers, placeholder: tr("What is blocking progress?"))
             contextField(tr("Legacy Resume Point"), keyPath: \.resumePoint, placeholder: tr("Earlier saved recovery note"))
             Divider()
-            contextField(tr("Summary"), keyPath: \.summary, placeholder: tr("A short description of this Thread"))
+            contextField(tr("Summary"), keyPath: \.summary, placeholder: tr("A short description of this project"))
             contextField(tr("Notes"), keyPath: \.notes, placeholder: tr("Notes and decisions"), lines: 2...8)
             if !thread.progressHistory.isEmpty || !draft.progressHistory.isEmpty {
                 contextField(tr("Earlier Markdown Notes"), keyPath: \.progressHistory,
                              placeholder: tr("Unstructured progress notes"), lines: 2...8)
             }
             Text(tr("Last activity: {0}", thread.lastActivity.display(date: .abbreviated, time: .shortened)))
-                .font(PadStyle.metadata).foregroundStyle(.secondary)
+                .font(PadStyle.secondary).foregroundStyle(.secondary)
         }
     }
 
@@ -1034,7 +1032,6 @@ private struct ThreadDetailView: View {
         let taskRows = ThreadOverviewProjection.incompleteRows(threadID: thread.id, tasks: tasks)
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Button(tr("Add Task…"), action: addTask)
                 Button(tr("Link Existing…"), action: linkTask)
             }
             .controlSize(.small).padding(.bottom, 4)
@@ -1172,9 +1169,10 @@ private struct ThreadTaskEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(task == nil ? (parentTaskID == nil ? tr("New Task") : tr("New Subtask")) : tr("Task Details")).font(PadStyle.title)
             TextField(tr("Task title"), text: $title, axis: .vertical).lineLimit(1...3).focused($titleFocused)
+                .textFieldStyle(.plain).padding(PadStyle.rowInset).padField(focused: titleFocused)
                 .onAppear { titleFocused = true }
-            Picker(tr("Thread"), selection: $threadID) {
-                Text(tr("No Thread (Inbox)")).tag(Optional<UUID>.none)
+            Picker(tr("Project"), selection: $threadID) {
+                Text(tr("No Project (Inbox)")).tag(Optional<UUID>.none)
                 ForEach(threads.threads) { thread in
                     Text(ThreadTreeProjection.path(to: thread.id, in: threads.threads)).tag(Optional(thread.id))
                 }
@@ -1242,7 +1240,7 @@ private struct ThreadLinkTaskSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(tr("Link Existing Task")).font(PadStyle.title)
-            Text(tr("Move a task and its subtasks into this Thread.")).font(PadStyle.secondary).foregroundStyle(.secondary)
+            Text(tr("Move a task and its subtasks into this project.")).font(PadStyle.secondary).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     let available = workspace.tasks.filter { $0.threadID != threadID && $0.parentTaskID == nil }

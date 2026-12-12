@@ -153,7 +153,7 @@ struct ProgressMemorySheet: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(task?.kind.map { tr($0.rawValue) } ?? title).font(PadStyle.title).lineLimit(2)
-                        Text(task == nil ? tr("Thread progress") : task?.isAction == true ? tr("Task progress") : tr("Saved item"))
+                        Text(task == nil ? tr("Project progress") : task?.isAction == true ? tr("Task progress") : tr("Saved item"))
                             .font(PadStyle.secondary).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -182,7 +182,7 @@ struct ProgressMemorySheet: View {
                 if thread?.status == .archived {
                     Text(tr("Reopen this project to log progress.")).font(PadStyle.secondary).foregroundStyle(.secondary)
                 } else if hasContextDraft {
-                    Text(tr("Showing saved context. Save or discard the Thread draft before logging progress."))
+                    Text(tr("Showing saved context. Save or discard the project draft before logging progress."))
                         .font(PadStyle.secondary).foregroundStyle(.secondary)
                 }
                 if let error { Text(displayMessage(error)).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled) }
@@ -313,7 +313,7 @@ private struct ProgressLogForm: View {
                 }
             }
             if hasContextDraft {
-                Text(tr("A Thread context draft is open. Your progress note is retained; save or discard that draft first."))
+                Text(tr("A project context draft is open. Your progress note is retained; save or discard that draft first."))
                     .font(PadStyle.secondary).foregroundStyle(PadStyle.error)
             }
             if let error { Text(displayMessage(error)).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled) }

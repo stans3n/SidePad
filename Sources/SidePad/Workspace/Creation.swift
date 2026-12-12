@@ -1,6 +1,15 @@
 import SwiftUI
 
-enum CreationKind { case task, website }
+enum CreationKind: CaseIterable {
+    case task, website
+    var title: String { self == .task ? tr("Add Task…") : tr("Add Website…") }
+    var symbol: NSImage? {
+        let image = NSImage(systemSymbolName: self == .task ? "checklist" : "globe", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+        image?.size = NSSize(width: 16, height: 16)
+        return image
+    }
+}
 
 /// Created synchronously at the menu action, before the sheet or midnight
 /// can change the current day. Only the labels follow the clock.

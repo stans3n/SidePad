@@ -45,6 +45,7 @@ final class WindowPresentation: ObservableObject {
     var sidebarWidth: CGFloat { mode == .window && sidebarExpanded ? DesktopLayout.expanded : 0 }
     @Published var sidebarPeeking = false
     @Published var titleInset: CGFloat = 34
+    let createItem = PassthroughSubject<CreationKind, Never>()
     let websiteControls = PassthroughSubject<Void, Never>()
     @Published var waitingForInput = false
     @Published var launch: LaunchPresentation {
@@ -98,6 +99,11 @@ struct LaunchPresentationPicker: View {
 struct PanelLevelToggle: View {
     @EnvironmentObject private var presentation: WindowPresentation
     var body: some View {
-        Toggle(tr("Keep panel above other windows"), isOn: $presentation.alwaysOnTop)
+        Toggle(isOn: $presentation.alwaysOnTop) {
+            VStack(alignment: .leading, spacing: PadStyle.smallGap) {
+                Text(tr("Keep panel above other windows"))
+                Text(tr("Only affects window level.")).font(PadStyle.secondary).foregroundStyle(.secondary)
+            }
+        }
     }
 }

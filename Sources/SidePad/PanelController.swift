@@ -308,7 +308,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         switch store.selection {
         case .today: name = store.displayedDay.relativeTitle(today: store.today) ?? tr("Daily plan")
         case .tasks: name = tr("Tasks")
-        case .threads: name = tr("Threads")
+        case .threads: name = tr("Projects")
         case .web: name = store.activeWebsiteTitle
         }
         panel.title = tr("SidePad — {0}", name)

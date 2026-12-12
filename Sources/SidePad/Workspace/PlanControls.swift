@@ -94,7 +94,7 @@ struct FileCaptureSheet: View {
             Text(tr("File in a project")).font(PadStyle.title)
             Text(task.title).lineLimit(3)
             Picker(tr("Project"), selection: $target) {
-                Text(tr("New Thread…")).tag(nil as UUID?)
+                Text(tr("New Project…")).tag(nil as UUID?)
                 ForEach(coordinator.threads.threads.filter { $0.status != .archived }) { thread in
                     Text(thread.title).tag(Optional(thread.id))
                 }

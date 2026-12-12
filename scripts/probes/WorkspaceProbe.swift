@@ -280,7 +280,7 @@ import SwiftUI
             mouse(w, .leftMouseDown, x: 78, top: 143)
             mouse(w, .leftMouseUp, x: 78, top: 143)
             await settle()
-            record("Clicked Threads → \(store.selection), peek \(c.presentation.sidebarPeeking)")
+            record("Clicked Projects → \(store.selection), peek \(c.presentation.sidebarPeeking)")
             check(store.selection == .threads && !c.presentation.sidebarPeeking && !c.presentation.sidebarExpanded)
             await capture(w, "project-hidden")
             await peek()
@@ -390,6 +390,53 @@ import SwiftUI
         check(w.attachedSheet == nil && store.tasks.count == originalTasks.count + 1 &&
                      store.tasks.last?.scheduled == store.today.adding(1))
         store.deleteTask(store.tasks.last!.id)
+        if interactive {
+            toggle.performClick(nil)
+            await settle(210)
+            for website in [false, true] {
+                check(key("n", 45, modifiers: website ? [.option, .command] : .command))
+                await settle(420)
+                guard let sheet = w.attachedSheet else { record("File menu failed"); exit(1) }
+                let fields = views(NSTextField.self, in: sheet.contentView!).filter { $0.isEditable }
+                check(fields.count == (website ? 2 : 1))
+                if website {
+                    guard let field = fields.first(where: { $0.placeholderString == "example.com" }),
+                          let name = fields.first(where: { $0 !== field }),
+                          let input = field.currentEditor() as? NSTextView else { record("URL not focused"); exit(1) }
+                    let atStart = sheet.frame.size
+                    let loads = Measurements.loads
+                    input.insertText("example", replacementRange: input.selectedRange())
+                    sheet.makeFirstResponder(name)
+                    await capture(sheet, "invalid-url")
+                    check(sheet.frame.size == atStart)
+                    check(sheet.makeFirstResponder(field))
+                    let address = field.currentEditor() as! NSTextView
+                    address.insertText("example.com", replacementRange: .init(location: 0, length: address.string.utf16.count))
+                    await capture(sheet, "valid-url")
+                    check(sheet.frame.size == atStart && Measurements.loads == loads)
+                    check(originalSites == store.websites)
+                    NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+                        characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+                    await settle(600)
+                    check(store.websites.count == originalSites.count + 1 && store.websites.last?.name == "example.com")
+                    let newID = store.websites.last!.id
+                    check(store.selection == .web(newID))
+                    check(store.deleteWebsite(newID))
+                    c.webContent.sleep(newID)
+                } else {
+                    await capture(sheet, "file-add-task")
+                    NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+                        characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+                    await settle(480)
+                    check(originalTasks == store.tasks)
+                }
+                check(w.attachedSheet == nil && !c.presentation.sidebarExpanded)
+            }
+            toggle.performClick(nil)
+            record("File menu while hidden: both commands, URL-first focus, fixed validation area, zero preview loads, one website on Return")
+        }
         store.selectedDay = nil
         #endif
         store.selection = .threads
@@ -597,6 +644,8 @@ import SwiftUI
         await capture(w, "settings-click-away")
         store.hideUntilExternalClick = false
         await capture(w, "settings-delay")
+        let sliders = views(NSSlider.self, in: c.settings.host!)
+        record("Native hide-delay sliders: \(sliders.count)")
         store.autoHide = false
         await settle()
         #endif
@@ -798,6 +847,9 @@ import SwiftUI
         await settle()
         let add = views(RailActionButton.self, in: c.workspaceRoot).first!
         let railSites = views(WebsiteIconView.self, in: c.workspaceRoot)
+        let menu = (NSApp.delegate as! SidePadApp).websiteMenu(for: store)
+        check(menu.items.map(\.title) == store.webItems.map(\.name))
+        record("Status submenu has all \(menu.items.count) sites in rail order")
         check(railSites.count >= 16 && add.convert(add.bounds, to: nil).minY == 41)
         guard let scroll = railSites.first?.enclosingScrollView, let document = scroll.documentView else {
             fatalError("Site rail is missing its scroll area")

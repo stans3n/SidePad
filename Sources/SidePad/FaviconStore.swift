@@ -5,6 +5,7 @@ import SwiftUI
 final class FaviconStore: ObservableObject {
     typealias Fetch = (URL) async throws -> (Data, URLResponse)
     @Published private(set) var images: [String: NSImage] = [:]
+    private var contrast = [String: IconContrast]()
     private let directory: URL?
     private let fetch: Fetch?
     private var requests: [String: Task<Void, Never>] = [:]
@@ -67,12 +68,48 @@ final class FaviconStore: ObservableObject {
         return result
     }
 
+    /// Sample the already-rasterized premultiplied bitmap once per image.
+    /// An opaque, legible brand mark needs no additional tile.
+    struct IconContrast {
+        let sparse: Bool
+        let brightness: Double
+        init(_ image: NSImage) {
+            guard let rep = image.representations.first as? NSBitmapImageRep,
+                  rep.bitsPerPixel == 32, let bytes = rep.bitmapData else {
+                sparse = false
+                brightness = 0.5
+                return
+            }
+            var alpha = 0.0, luma = 0.0
+            for y in stride(from: 0, to: rep.pixelsHigh, by: 3) {
+                for x in stride(from: 0, to: rep.pixelsWide, by: 3) {
+                    let i = y * rep.bytesPerRow + x * 4
+                    luma += Double(bytes[i]) * 0.21 + Double(bytes[i+1]) * 0.72 + Double(bytes[i+2]) * 0.07
+                    alpha += Double(bytes[i+3])
+                }
+            }
+            sparse = alpha < Double((rep.pixelsHigh + 2) / 3 * ((rep.pixelsWide + 2) / 3)) * 255 * 0.62
+            brightness = luma / max(1, alpha)
+        }
+    }
+    func backing(for host: String, scheme: ColorScheme) -> Color {
+        guard let value = contrast[host] else { return .clear }
+        if scheme == .dark && value.brightness < 0.27 { return Color(white: 0.86) }
+        if scheme == .light && value.brightness > 0.85 { return Color(white: 0.32) }
+        return value.sparse ? PadStyle.hover : .clear
+    }
+
+    private func publish(_ image: NSImage, for host: String) {
+        contrast[host] = IconContrast(image)
+        images[host] = image
+    }
+
     /// The only operation performed by the rail, previews and popovers.
     func readCache(for url: URL) {
         guard let host = url.host?.lowercased(), images[host] == nil, let file = cacheURL(host),
               let data = try? Data(contentsOf: file, options: .mappedIfSafe),
               let image = Self.decode(data) else { return }
-        images[host] = image
+        publish(image, for: host)
     }
 
     /// Called only from WebContent's deliberate navigation commands. Responses
@@ -109,7 +146,7 @@ final class FaviconStore: ObservableObject {
             for candidate in candidates where seen.insert(candidate).inserted {
                 guard let (data, _) = await get(candidate), let image = Self.decode(data),
                       !Task.isCancelled, let self else { continue }
-                images[host] = image
+                publish(image, for: host)
                 if let file = cacheURL(host) {
                     try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
                                                               withIntermediateDirectories: true)
@@ -147,11 +184,12 @@ final class FaviconStore: ObservableObject {
 struct FaviconView: View {
     let item: WebItem
     @EnvironmentObject private var favicons: FaviconStore
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         Group {
             if let host = item.url.host?.lowercased(), let image = favicons.images[host] {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit().padding(1)
-                    .background(Color(white: 0.78), in: RoundedRectangle(cornerRadius: 4))
+                    .background(favicons.backing(for: host, scheme: scheme), in: RoundedRectangle(cornerRadius: 4))
             } else {
                 Text(verbatim: String(item.name.prefix(1)).uppercased())
                     .font(.system(size: 13, weight: .semibold, design: .rounded))

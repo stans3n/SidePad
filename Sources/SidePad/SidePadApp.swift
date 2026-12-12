@@ -42,6 +42,17 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let appItem = NSMenuItem(title: "SidePad", action: nil, keyEquivalent: "")
         appItem.submenu = appMenu
         menu.addItem(appItem)
+        let file = NSMenu(title: tr("File"))
+        for kind in CreationKind.allCases {
+            let item = file.addItem(withTitle: kind.title, action: #selector(createItem(_:)), keyEquivalent: "n")
+            item.keyEquivalentModifierMask = kind == .task ? .command : [.option, .command]
+            item.target = self
+            item.representedObject = kind
+            item.image = kind.symbol
+        }
+        let fileItem = NSMenuItem(title: tr("File"), action: nil, keyEquivalent: "")
+        fileItem.submenu = file
+        menu.addItem(fileItem)
         let edit = NSMenu(title: tr("Edit"))
         for (title, action, key) in [(tr("Undo"), "undo:", "z"), (tr("Redo"), "redo:", "Z"), (tr("Cut"), "cut:", "x"),
                                      (tr("Copy"), "copy:", "c"), (tr("Paste"), "paste:", "v"),
@@ -138,6 +149,10 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let controller else { return false }
         switch menuItem.action {
+        case #selector(createItem(_:)):
+            return controller.presentation.mode == .window && controller.window.isKeyWindow &&
+                !controller.store.isReadOnly && !controller.window.hasMarkedInput &&
+                !controller.panelInteractionActive && NSApp.modalWindow == nil
         case #selector(toggleSidebar):
             menuItem.title = sidebarTitle
             return controller.window.isKeyWindow && !controller.window.hasMarkedInput
@@ -146,6 +161,11 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 !controller.settings.isOpen && !controller.activeWindow.hasMarkedInput
         default: return true
         }
+    }
+
+    @objc private func createItem(_ sender: NSMenuItem) {
+        guard validateMenuItem(sender), let kind = sender.representedObject as? CreationKind else { return }
+        controller?.presentation.createItem.send(kind)
     }
 
     @objc private func toggleSidebar() { controller?.workspaceWindow.sidebar.toggle() }
@@ -173,8 +193,9 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             menu.addItem(.separator())
             add(tr("Today"), #selector(openToday), checked: controller.store.selection == .today)
             add(tr("Tasks"), #selector(openTasks), checked: controller.store.selection == .tasks)
-            add(tr("Threads"), #selector(openThreads), checked: controller.store.selection == .threads)
-            add("ChatGPT", #selector(openChatGPT), checked: controller.store.selection == .web(WebItem.chatGPTID))
+            add(tr("Projects"), #selector(openThreads), checked: controller.store.selection == .threads)
+            let websites = menu.addItem(withTitle: tr("Websites"), action: nil, keyEquivalent: "")
+            websites.submenu = websiteMenu(for: controller.store)
             menu.addItem(.separator())
             let dockLeft = menu.addItem(withTitle: tr("Dock to Left"), action: #selector(dockLeft), keyEquivalent: "")
             dockLeft.target = self
@@ -224,7 +245,22 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func openToday() { select(.today) }
     @objc private func openTasks() { select(.tasks) }
     @objc private func openThreads() { select(.threads) }
-    @objc private func openChatGPT() { select(.web(WebItem.chatGPTID)) }
+
+    func websiteMenu(for store: WorkspaceStore) -> NSMenu {
+        let menu = NSMenu(title: tr("Websites"))
+        for site in store.webItems {
+            let item = menu.addItem(withTitle: site.name, action: #selector(openWebsite(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = site.id
+            item.state = store.selection == .web(site.id) ? .on : .off
+        }
+        return menu
+    }
+
+    @objc private func openWebsite(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID, controller?.store.webItem(id: id) != nil else { return }
+        select(.web(id))
+    }
     @objc private func dockLeft() { controller?.dock(to: .left) }
     @objc private func dockRight() { controller?.dock(to: .right) }
     @objc private func floatWindow() { controller?.floatWindow() }
@@ -233,11 +269,13 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func quitSidePad() { NSApp.terminate(nil) }
 
     private func select(_ selection: WorkspaceSelection) {
-        guard let controller else { return }
+        guard let controller, !controller.activeWindow.hasMarkedInput, controller.activeWindow.attachedSheet == nil else { return }
         if controller.presentation.mode == .window && !controller.settings.dismiss() { return }
         controller.workspaceWindow.sidebar.dismiss()
         if controller.store.selection == selection, case .web = selection {
-            controller.webContent.select(selection, store: controller.store)
+            if case let .web(id) = selection, let item = controller.store.webItem(id: id) {
+                controller.webContent.wake(id, url: item.url)
+            }
         } else { controller.store.navigate(to: selection, composing: controller.activeWindow.hasMarkedInput) }
         showWorkspace()
     }
@@ -288,7 +326,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         guard !controller.threadsViewState.drafts.isEmpty else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = tr("Save your Thread drafts before quitting?")
+        alert.messageText = tr("Save your project drafts before quitting?")
         alert.informativeText = tr("Unsaved context is kept while you switch workspaces. Save it to Markdown to keep it after quitting.")
         alert.addButton(withTitle: tr("Save All"))
         alert.addButton(withTitle: tr("Keep Editing"))
