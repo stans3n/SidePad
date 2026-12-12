@@ -104,12 +104,7 @@ struct SettingsView: View {
                     SettingsMenuRow(title: tr("Hide when"), selection: $store.hideUntilExternalClick,
                         choices: [(true, tr("On outside click")), (false, tr("After pointer leaves"))])
                     if !store.hideUntilExternalClick {
-                        HStack {
-                            Slider(value: $store.hoverDelay, in: 0...1.5, step: 0.05) { Text(tr("Hide delay")) }
-                                .accessibilityValue(String(format: tr("%.2f seconds"), store.hoverDelay))
-                            Text(String(format: tr("%.2f s"), store.hoverDelay))
-                                .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
-                        }
+                        HideDelayControl(store: store)
                     }
                 }
             }
@@ -117,6 +112,40 @@ struct SettingsView: View {
                 Button(tr("Reset Website Size")) { store.webSize = nil; store.webHeightRatio = nil }
                     .disabled(store.webHeightRatio == nil && store.webSize == nil)
             }
+        }
+    }
+}
+
+/// Mouse tracking updates this row only. Keyboard and accessibility nudges
+/// that do not start tracking commit immediately.
+struct HideDelayControl: View {
+    @ObservedObject var store: WorkspaceStore
+    @State private var draft: Double?
+    @State private var tracking = false
+
+    private var value: Double { draft ?? store.hoverDelay }
+    private func commit() {
+        if let draft, draft != store.hoverDelay { store.hoverDelay = draft }
+        draft = nil
+        tracking = false
+    }
+
+    var body: some View {
+        HStack {
+            Slider(value: Binding(get: { value }, set: { newValue in
+                draft = newValue
+                if !tracking { commit() }
+            }), in: 0...1.5, step: 0.05) { Text(tr("Hide delay")) }
+                onEditingChanged: { active in
+                    if active { tracking = true } else { commit() }
+                }
+                .accessibilityValue(String(format: tr("%.2f seconds"), value))
+            Text(String(format: tr("%.2f s"), value))
+                .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
+        }
+        .onDisappear(perform: commit)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+            if tracking { commit() }
         }
     }
 }

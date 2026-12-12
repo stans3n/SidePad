@@ -139,6 +139,7 @@ extension NSWindow {
 @MainActor
 struct WorkspaceFocus {
     private weak var target: NSView?
+    private let documentID: String?
     private let selection: [NSValue]?
     private let scrollOrigin: NSPoint?
 
@@ -146,12 +147,17 @@ struct WorkspaceFocus {
         let responder = source.firstResponder as? NSView
         let text = responder as? NSTextView
         target = text?.isFieldEditor == true ? text?.delegate as? NSView : responder
+        documentID = (text as? MarkdownTextView)?.documentID
         selection = text?.selectedRanges
         scrollOrigin = text?.enclosingScrollView?.contentView.bounds.origin
     }
 
-    func restore(in destination: NSWindow) {
+    func restore(in destination: NSWindow, respectingCurrentEditor: Bool = false) {
+        if respectingCurrentEditor, let editor = destination.firstResponder as? NSTextView,
+           editor !== target, editor.delegate as? NSView !== target { return }
         guard let target, target.window === destination, !target.isHiddenOrHasHiddenAncestor,
+              !destination.hasMarkedInput, (target as? MarkdownTextView)?.documentID == documentID,
+              (target as? NSTextView)?.hasMarkedText() != true,
               destination.makeFirstResponder(target),
               let text = destination.firstResponder as? NSTextView, !text.hasMarkedText(),
               let selection, selection.allSatisfy({ NSMaxRange($0.rangeValue) <= text.string.utf16.count }) else { return }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlanHeader: View {
     @ObservedObject var store: WorkspaceStore
+    let scope: TaskScope
     @State private var calendar = false
     private var date: PlanDay { store.displayedDay }
 
@@ -10,8 +11,7 @@ struct PlanHeader: View {
             Button { calendar = true } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        Text(date == store.today ? tr("Today") : date == store.today.adding(1) ? tr("Tomorrow") :
-                             date == store.today.adding(-1) ? tr("Yesterday") : tr("Daily plan"))
+                        Text(date.relativeTitle(today: store.today) ?? tr("Daily plan"))
                             .font(PadStyle.title).lineLimit(1)
                         Image(systemName: "chevron.down").font(PadStyle.metadata).foregroundStyle(.secondary)
                     }
@@ -29,15 +29,18 @@ struct PlanHeader: View {
                 }.padding()
             }
             Spacer(minLength: 0)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    let count = store.todayPageTasks.lazy.filter { !$0.isCompleted && $0.isAction }.count
-                    Text(count == 0 ? tr("All done") : tr("{0} remaining", count))
-                        .lineLimit(1).font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
-                    if date != store.today { Button(tr("Today")) { select(store.today) }.buttonStyle(.link) }
-                }.fixedSize().padding(.trailing, 8)
-                Color.clear.frame(width: 0, height: 1)
-            }.layoutPriority(-1)
+            if let status = scope.status {
+                ViewThatFits(in: .horizontal) {
+                    Text(status).fixedSize().font(PadStyle.secondary).monospacedDigit()
+                        .foregroundStyle(.secondary).padding(.trailing, 8)
+                    Color.clear.frame(width: 0, height: 1).accessibilityLabel(status)
+                }.layoutPriority(-1)
+            }
+            if date != store.today {
+                Button { select(store.today) } label: {
+                    Image(systemName: "calendar.badge.clock").padIcon(tr("Go to Today"))
+                }.buttonStyle(PadRowStyle()).accessibilityLabel(tr("Go to Today"))
+            }
             Button { select(date.adding(-1)) } label: {
                 Image(systemName: "chevron.left").padIcon(tr("Previous day"))
             }.buttonStyle(PadRowStyle()).keyboardShortcut(.leftArrow, modifiers: [.command, .option])

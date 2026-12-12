@@ -1,0 +1,146 @@
+Version 26.7.3 (Build 25G342)
+Build: release
+initial RSS_KiB app=106544 new_WebContent=0 processes=0
+store 100 navigate n=30 snapshots=30 median_ms=1.356 p95_ms=1.569 max_ms=1.641
+store 100 delay n=30 snapshots=30 median_ms=1.328 p95_ms=1.561 max_ms=1.594
+store 100 resize n=30 snapshots=30 median_ms=1.340 p95_ms=1.624 max_ms=1.742
+store 1000 navigate n=30 snapshots=30 median_ms=10.754 p95_ms=11.565 max_ms=11.585
+store 1000 delay n=30 snapshots=30 median_ms=10.681 p95_ms=11.375 max_ms=11.514
+store 1000 resize n=30 snapshots=30 median_ms=10.702 p95_ms=11.663 max_ms=12.246
+store 5000 navigate n=30 snapshots=30 median_ms=52.222 p95_ms=52.999 max_ms=53.234
+store 5000 delay n=30 snapshots=30 median_ms=52.090 p95_ms=53.576 max_ms=53.799
+store 5000 resize n=30 snapshots=30 median_ms=51.950 p95_ms=52.804 max_ms=53.472
+tasks-empty-inbox frame (900.0, 720.0) content (900.0, 720.0)
+tasks frame (900.0, 720.0) content (900.0, 720.0)
+Inbox popup bounds (0.0, 0.0, 36.0, 36.0) items ["Task", "Note", "Idea", "Link", "Unsorted"]
+Field Add to Today at (252.0, 507.0, 620.0, 16.0), text x 254.0
+Field Add to Inbox at (252.0, 309.0, 620.0, 16.0), text x 254.0
+Add (840.0, 585.0, 172.0, 36.0), menu (1018.0, 579.0, 119.0, 58.0) ["Add Task…", "Add Website…"], Escape true, focus true
+System zoom (55.0, 697.0, 14.0, 14.0), sidebar (78.0, 689.0, 34.0, 30.0)
+Sidebar keyboard shortcut true preference false
+collapsed frame (900.0, 720.0) content (900.0, 720.0)
+Hover at 6 pt → true, key true
+peek frame (900.0, 720.0) content (900.0, 720.0)
+Add (840.0, 585.0, 172.0, 36.0), menu (1018.0, 579.0, 119.0, 58.0) ["Add Task…", "Add Website…"], Escape true, focus true
+Clicked Threads → threads, peek false
+project-hidden frame (900.0, 720.0) content (900.0, 720.0)
+Hover at 6 pt → true, key true
+540 pt → 192 / 0 / 192, toggle centre unchanged
+701 pt → 192 / 0 / 192, toggle centre unchanged
+702 pt → 192 / 0 / 192, toggle centre unchanged
+703 pt → 192 / 0 / 192, toggle centre unchanged
+900 pt → 192 / 0 / 192, toggle centre unchanged
+1280 pt → 192 / 0 / 192, toggle centre unchanged
+Hover at 6 pt → true, key true
+Hover at 6 pt → true, key true
+Fast pass, Escape, re-entry lock and delayed leave passed
+tasks-wide frame (1280.0, 850.0) content (1280.0, 850.0)
+today-wide frame (1280.0, 850.0) content (1280.0, 850.0)
+today-small frame (540.0, 440.0) content (540.0, 440.0)
+today frame (900.0, 720.0) content (900.0, 720.0)
+window resize+display n=16 snapshots=0 median_ms=5.276 p95_ms=6.332 max_ms=6.332
+no-tasks frame (900.0, 720.0) content (900.0, 720.0)
+add-task frame (360.0, 181.0) content (360.0, 181.0)
+Tomorrow: SidePad — Today, task=true, entry=true, restored=false, closed=true
+add-website frame (360.0, 213.0) content (360.0, 213.0)
+Tomorrow: SidePad — Today, task=false, entry=true, restored=false, closed=true
+threads frame (900.0, 720.0) content (900.0, 720.0)
+project-wide frame (1280.0, 850.0) content (1280.0, 850.0)
+project frame (900.0, 720.0) content (900.0, 720.0)
+project-small frame (540.0, 440.0) content (540.0, 440.0)
+website frame (900.0, 720.0) content (900.0, 720.0)
+Website (192.0, 0.0, 708.0, 720.0)
+Website first-row link: Field Atlas · Coast
+website-hidden frame (900.0, 720.0) content (900.0, 720.0)
+Hover at 6 pt → true, key true
+website-peek frame (900.0, 720.0) content (900.0, 720.0)
+Website controls held the overlay: true, menu true
+Keyboard website controls true
+website-edge frame (480.0, 1068.0) content (480.0, 1068.0)
+website-floating frame (480.0, 1068.0) content (480.0, 1068.0)
+Web panel detached via grip, docked on the same edge and kept the same session
+Web body and scroll preserved, one page across modes: one / Keep 编辑
+website-zh frame (900.0, 720.0) content (900.0, 720.0)
+A RSS_KiB app=258768 new_WebContent=35504 processes=1
+B RSS_KiB app=258832 new_WebContent=35552 processes=1
+ABA ["Offline A",140,"#first",1] -> ["",0,"",1] -> ["",0,"",1] distinct=false loads_B_and_return=2
+return RSS_KiB app=258848 new_WebContent=35888 processes=1
+Settings and language preserved web input. Injected offline failure retried in the same WKWebView.
+sleeping frame (900.0, 720.0) content (900.0, 720.0)
+At 800 pt, changing between single and two columns kept the focused editor and its selection
+Hover at 6 pt → true, key true
+Hover at 6 pt → true, key true
+Notebook focus, frame, scroll, selection and undo retained during hover
+long note insert+layout n=16 snapshots=0 median_ms=5.101 p95_ms=6.930 max_ms=6.930
+Settings menu key true inline true
+settings-inline frame (900.0, 720.0) content (900.0, 720.0)
+settings-click-away frame (900.0, 720.0) content (900.0, 720.0)
+settings-delay frame (900.0, 720.0) content (900.0, 720.0)
+categories segmented control focus true, right arrow selected 1, navigation notion
+categories-keyboard frame (900.0, 720.0) content (900.0, 720.0)
+categories-start frame (900.0, 720.0) content (900.0, 720.0)
+categories-click frame (900.0, 720.0) content (900.0, 720.0)
+categories hover and cross-item drag kept the selected category
+categories-rapid frame (900.0, 720.0) content (900.0, 720.0)
+categories six rapid changes, final Notion, same host
+settings-inline-wide frame (1280.0, 850.0) content (1280.0, 850.0)
+settings-inline-small frame (540.0, 440.0) content (540.0, 440.0)
+settings-system-small frame (540.0, 440.0) content (540.0, 440.0)
+attachments-small frame (540.0, 440.0) content (540.0, 440.0)
+settings-inline-zh-small frame (540.0, 440.0) content (540.0, 440.0)
+settings-inline-zh-dark frame (900.0, 720.0) content (900.0, 720.0)
+settings-zh-delay frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh segmented control focus true, right arrow selected 1, navigation notion
+categories-zh-keyboard frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh-start frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh-click frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh hover and cross-item drag kept the selected category
+categories-zh-rapid frame (900.0, 720.0) content (900.0, 720.0)
+categories-zh six rapid changes, final Notion, same host
+categories-reduced-zh segmented control focus true, right arrow selected 1, navigation notion
+categories-reduced-zh-keyboard frame (900.0, 720.0) content (900.0, 720.0)
+categories-reduced-zh-start frame (900.0, 720.0) content (900.0, 720.0)
+categories-reduced-zh-click frame (900.0, 720.0) content (900.0, 720.0)
+categories-reduced-zh hover and cross-item drag kept the selected category
+categories-reduced-zh-rapid frame (900.0, 720.0) content (900.0, 720.0)
+categories-reduced-zh six rapid changes, final Notion, same host
+settings-ai-zh frame (900.0, 720.0) content (900.0, 720.0)
+Back shortcut true, settings still up false
+Language change and Settings preserved notebook, selection, undo manager and focus
+today-zh-dark frame (900.0, 720.0) content (900.0, 720.0)
+tasks-zh-dark frame (900.0, 720.0) content (900.0, 720.0)
+Title empty space hit the drag region. Double click zoom changed frame true
+project-zh-dark frame (900.0, 720.0) content (900.0, 720.0)
+Full screen keyboard and window toggle passed
+Native full screen entered. Edge transfer completed on exit, same workspace host
+edge-right frame (400.0, 524.0) content (400.0, 524.0)
+edge-left frame (280.0, 524.0) content (280.0, 524.0)
+edge-left-zh frame (280.0, 524.0) content (280.0, 524.0)
+edge-reduced-zh frame (280.0, 524.0) content (280.0, 524.0)
+edge-left-390 frame (390.0, 524.0) content (390.0, 524.0)
+edge-right-280 frame (280.0, 524.0) content (280.0, 524.0)
+edge-tasks frame (420.0, 700.0) content (420.0, 700.0)
+rail-left-minimal frame (420.0, 280.0) content (420.0, 280.0)
+Add frame (386.0, 41.0, 32.0, 32.0)
+rail-left-compact frame (420.0, 280.0) content (420.0, 280.0)
+Add frame (381.0, 41.0, 38.0, 32.0)
+rail-left-standard frame (420.0, 280.0) content (420.0, 280.0)
+Add frame (379.0, 41.0, 38.0, 32.0)
+Add (379.0, 1171.0, 38.0, 32.0), menu (254.0, 1163.0, 119.0, 58.0) ["Add Task…", "Add Website…"], Escape true, focus true
+rail-right-minimal frame (420.0, 280.0) content (420.0, 280.0)
+Add frame (2.0, 41.0, 32.0, 32.0)
+rail-right-compact frame (420.0, 280.0) content (420.0, 280.0)
+Add frame (1.0, 41.0, 38.0, 32.0)
+rail-right-standard frame (420.0, 280.0) content (420.0, 280.0)
+Add frame (3.0, 41.0, 38.0, 32.0)
+Add (2143.0, 1171.0, 38.0, 32.0), menu (2187.0, 1163.0, 119.0, 58.0) ["Add Task…", "Add Website…"], Escape true, focus true
+rail-many frame (420.0, 280.0) content (420.0, 280.0)
+Scrolled 16 website icons, Add remained at y=41
+floating frame (420.0, 700.0) content (420.0, 700.0)
+Add (379.0, 751.0, 38.0, 32.0), menu (254.0, 743.0, 119.0, 58.0) ["Add Task…", "Add Website…"], Escape true, focus true
+settings frame (620.0, 560.0) content (620.0, 560.0)
+settings-small frame (480.0, 400.0) content (480.0, 400.0)
+settings-small-zh frame (480.0, 400.0) content (480.0, 400.0)
+settings-zh frame (620.0, 560.0) content (620.0, 560.0)
+Settings transferred with same host and category
+No grants or jobs

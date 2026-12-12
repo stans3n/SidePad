@@ -247,12 +247,16 @@ struct IntentTests {
         let parent = TaskItem(title: "Parent", sortOrder: 1, threadID: threadID, dueDate: fixedNow, priority: 2)
         let child = TaskItem(title: "Child", sortOrder: 2, threadID: threadID, parentTaskID: parent.id)
         try work.replaceTasks(work.tasks + [parent, child])
+        let prior = defaults.data(forKey: "SidePad.workspace.v4")
         work.defaultPage = .lastOpened; work.selection = .threads
         work.threadsSize = CGSize(width: 420, height: 620)
         let restored = WorkspaceStore(defaults: defaults)
         #expect(restored.tasks == work.tasks)
         #expect(restored.tasks[0].id == originalID && restored.tasks[0].threadID == nil)
         #expect(restored.selection == .threads && restored.threadsSize == CGSize(width: 420, height: 620))
+        #expect(defaults.data(forKey: "SidePad.workspace.v4") == prior)
+        // A subsequent content edit updates the legacy selection encoding.
+        try work.replaceTasks(work.tasks)
         let json = try JSONSerialization.jsonObject(with: defaults.data(forKey: "SidePad.workspace.v4")!) as! [String: Any]
         #expect((json["lastSelection"] as? [String: Any])?["tasks"] != nil)
         #expect(restored.todayTasks.map(\.id).contains(originalID))

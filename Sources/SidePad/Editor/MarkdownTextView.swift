@@ -4,7 +4,7 @@ import AppKit
 /// not the containing window, determines when an editing session ends.
 @MainActor
 final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
-    private var documentID: String?
+    private(set) var documentID: String?
     private var committed = ""
     private var sourceMode = false
     private var minimumHeading = 1

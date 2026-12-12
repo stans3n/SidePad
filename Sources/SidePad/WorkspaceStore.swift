@@ -152,27 +152,47 @@ final class WorkspaceStore: ObservableObject {
     @Published private(set) var persistenceError: String?
     @Published var taskError: String?
     var isReadOnly: Bool { persistenceError != nil }
-    @Published var side: DockEdge { didSet { save() } }
-    @Published var placement: WindowPlacement { didSet { save() } }
-    @Published var floatingWindow: FloatingWindowState? { didSet { save() } }
-    @Published var webHeightRatio: Double? { didSet { save() } }
-    @Published var todayHeightRatio: Double? { didSet { save() } }
-    @Published var tasksHeightRatio: Double? { didSet { save() } }
-    @Published var tasksSize: CGSize? { didSet { save() } }
-    @Published var threadsSize: CGSize? { didSet { save() } }
-    @Published var threadsHeightRatio: Double? { didSet { save() } }
-    @Published var todayWidth: CGFloat? { didSet { save() } }
-    @Published var webSize: CGSize? { didSet { save() } }
-    @Published var autoHide: Bool { didSet { save() } }
-    @Published var defaultPage: DefaultPage { didSet { save() } }
-    @Published var hoverDelay: Double { didSet { save() } }
-    @Published var hideUntilExternalClick: Bool { didSet { save() } }
-    @Published var selection: WorkspaceSelection { didSet { save() } }
-    @Published var railWidthPreference: RailWidthPreference { didSet { save() } }
-    @Published var showCompletedToday: Bool { didSet { save() } }
-    @Published var chatGPTAutoSleep: Bool { didSet { save() } }
-    @Published private(set) var tasks: [TaskItem] { didSet { save() } }
-    @Published private(set) var websites: [WebItem] { didSet { save() } }
+    // Independent keys distinguish "explicitly reset to nil" (JSON null)
+    // from "never changed on this version" (inherit the v4 value).
+    private enum Preference: String {
+        case side, placement, floatingWindow, webHeightRatio, todayHeightRatio, tasksHeightRatio
+        case tasksSize, threadsSize, threadsHeightRatio, todayWidth, webSize, autoHide, defaultPage
+        case hoverDelay, hideUntilExternalClick, selection, railWidthPreference, showCompletedToday, chatGPTAutoSleep
+
+        var key: String { "SidePad.presentation.workspace." + rawValue }
+        func read<T: Decodable>(_ defaults: UserDefaults, fallback: T) -> T {
+            guard let data = defaults.data(forKey: key) else { return fallback }
+            do { return try JSONDecoder().decode(T.self, from: data) }
+            catch { return fallback }
+        }
+    }
+
+    private func write<T: Encodable & Equatable>(_ key: Preference, _ value: T, _ old: T) {
+        guard value != old, !isReadOnly, let bytes = try? JSONEncoder().encode(value) else { return }
+        defaults.set(bytes, forKey: key.key)
+    }
+
+    @Published var side: DockEdge { didSet { write(.side, side, oldValue) } }
+    @Published var placement: WindowPlacement { didSet { write(.placement, placement, oldValue) } }
+    @Published var floatingWindow: FloatingWindowState? { didSet { write(.floatingWindow, floatingWindow, oldValue) } }
+    @Published var webHeightRatio: Double? { didSet { write(.webHeightRatio, webHeightRatio, oldValue) } }
+    @Published var todayHeightRatio: Double? { didSet { write(.todayHeightRatio, todayHeightRatio, oldValue) } }
+    @Published var tasksHeightRatio: Double? { didSet { write(.tasksHeightRatio, tasksHeightRatio, oldValue) } }
+    @Published var tasksSize: CGSize? { didSet { write(.tasksSize, tasksSize, oldValue) } }
+    @Published var threadsSize: CGSize? { didSet { write(.threadsSize, threadsSize, oldValue) } }
+    @Published var threadsHeightRatio: Double? { didSet { write(.threadsHeightRatio, threadsHeightRatio, oldValue) } }
+    @Published var todayWidth: CGFloat? { didSet { write(.todayWidth, todayWidth, oldValue) } }
+    @Published var webSize: CGSize? { didSet { write(.webSize, webSize, oldValue) } }
+    @Published var autoHide: Bool { didSet { write(.autoHide, autoHide, oldValue) } }
+    @Published var defaultPage: DefaultPage { didSet { write(.defaultPage, defaultPage, oldValue) } }
+    @Published var hoverDelay: Double { didSet { write(.hoverDelay, hoverDelay, oldValue) } }
+    @Published var hideUntilExternalClick: Bool { didSet { write(.hideUntilExternalClick, hideUntilExternalClick, oldValue) } }
+    @Published var selection: WorkspaceSelection { didSet { write(.selection, selection, oldValue) } }
+    @Published var railWidthPreference: RailWidthPreference { didSet { write(.railWidthPreference, railWidthPreference, oldValue) } }
+    @Published var showCompletedToday: Bool { didSet { write(.showCompletedToday, showCompletedToday, oldValue) } }
+    @Published var chatGPTAutoSleep: Bool { didSet { write(.chatGPTAutoSleep, chatGPTAutoSleep, oldValue) } }
+    @Published private(set) var tasks: [TaskItem]
+    @Published private(set) var websites: [WebItem]
     @Published var draggedTaskID: UUID? = nil
     @Published var hoveredTaskSection: Bool? = nil
     @Published var hoveredTaskID: UUID? = nil
@@ -182,6 +202,7 @@ final class WorkspaceStore: ObservableObject {
     @Published private(set) var today = PlanDay()
     @Published var selectedDay: PlanDay?
     var displayedDay: PlanDay { selectedDay ?? today }
+    var defaultCaptureDay: PlanDay { selection == .today ? displayedDay : today }
     var editingDay: PlanDay?
     var draftingDay: PlanDay?
 
@@ -213,39 +234,47 @@ final class WorkspaceStore: ObservableObject {
                 snapshot = WorkspaceSnapshot()
                 persistenceError = "Task storage could not be read. The original SidePad.workspace.v4 data is preserved. Quit SidePad and restore a valid preferences backup before reopening."
             }
-        } else { snapshot = WorkspaceSnapshot() }
-        if case let .docked(edge) = snapshot.placement { side = edge }
-        else { side = snapshot.side }
-        placement = snapshot.placement
-        floatingWindow = snapshot.floatingWindow
-        webHeightRatio = snapshot.webHeightRatio.map {
+        } else {
+            snapshot = WorkspaceSnapshot()
+            if defaults.object(forKey: Self.key) != nil {
+                persistenceError = "Task storage could not be read. The original SidePad.workspace.v4 data is preserved. Quit SidePad and restore a valid preferences backup before reopening."
+            }
+        }
+        let restoredPlacement = Preference.placement.read(defaults, fallback: snapshot.placement)
+        placement = restoredPlacement
+        if case let .docked(edge) = restoredPlacement { side = edge }
+        else { side = Preference.side.read(defaults, fallback: snapshot.side) }
+        floatingWindow = Preference.floatingWindow.read(defaults, fallback: snapshot.floatingWindow)
+        webHeightRatio = Preference.webHeightRatio.read(defaults, fallback: snapshot.webHeightRatio).map {
             min(Double(WindowGeometry.maximumWebHeightRatio),
                 max(Double(WindowGeometry.minimumWebHeightRatio), $0))
         }
-        todayHeightRatio = snapshot.todayHeightRatio
-        tasksHeightRatio = snapshot.tasksHeightRatio
-        tasksSize = snapshot.tasksSize
-        threadsSize = snapshot.threadsSize
-        threadsHeightRatio = snapshot.threadsHeightRatio
-        todayWidth = snapshot.todayWidth
-        webSize = snapshot.webSize
-        autoHide = snapshot.autoHide
-        defaultPage = snapshot.defaultPage
-        hoverDelay = min(1.5, max(0, snapshot.hoverDelay))
-        hideUntilExternalClick = snapshot.hideUntilExternalClick
+        todayHeightRatio = Preference.todayHeightRatio.read(defaults, fallback: snapshot.todayHeightRatio)
+        tasksHeightRatio = Preference.tasksHeightRatio.read(defaults, fallback: snapshot.tasksHeightRatio)
+        tasksSize = Preference.tasksSize.read(defaults, fallback: snapshot.tasksSize)
+        threadsSize = Preference.threadsSize.read(defaults, fallback: snapshot.threadsSize)
+        threadsHeightRatio = Preference.threadsHeightRatio.read(defaults, fallback: snapshot.threadsHeightRatio)
+        todayWidth = Preference.todayWidth.read(defaults, fallback: snapshot.todayWidth)
+        webSize = Preference.webSize.read(defaults, fallback: snapshot.webSize)
+        autoHide = Preference.autoHide.read(defaults, fallback: snapshot.autoHide)
+        let launchPage = Preference.defaultPage.read(defaults, fallback: snapshot.defaultPage)
+        defaultPage = launchPage
+        hoverDelay = min(1.5, max(0, Preference.hoverDelay.read(defaults, fallback: snapshot.hoverDelay)))
+        hideUntilExternalClick = Preference.hideUntilExternalClick.read(defaults, fallback: snapshot.hideUntilExternalClick)
         // Freeze the local interpretation of legacy instants on first load.
         tasks = Self.withPlanDays(snapshot.tasks)
         websites = snapshot.websites.filter { $0.id != WebItem.chatGPTID }
-        railWidthPreference = snapshot.railWidthPreference
-        showCompletedToday = snapshot.showCompletedToday
-        chatGPTAutoSleep = snapshot.chatGPTAutoSleep
-        let restored: WorkspaceSelection = snapshot.lastThreads ? .threads : snapshot.lastSelection
-        if snapshot.defaultPage == .lastOpened,
+        railWidthPreference = Preference.railWidthPreference.read(defaults, fallback: snapshot.railWidthPreference)
+        showCompletedToday = Preference.showCompletedToday.read(defaults, fallback: snapshot.showCompletedToday)
+        chatGPTAutoSleep = Preference.chatGPTAutoSleep.read(defaults, fallback: snapshot.chatGPTAutoSleep)
+        let restored = Preference.selection.read(defaults,
+            fallback: snapshot.lastThreads ? .threads : snapshot.lastSelection)
+        if launchPage == .lastOpened,
            case let .web(id) = restored,
            id != WebItem.chatGPTID && !snapshot.websites.contains(where: { $0.id == id }) {
             selection = .today
         } else {
-            selection = snapshot.defaultPage == .today ? .today : restored
+            selection = launchPage == .today ? .today : restored
         }
         if tasks != snapshot.tasks, let original = persistedData, defaults.data(forKey: Self.key) == original {
             if defaults.data(forKey: Self.scheduleBackup) == nil {
@@ -318,7 +347,8 @@ final class WorkspaceStore: ObservableObject {
     /// A second app instance or external preferences edit must not be overwritten by stale tasks.
     func verifyPersistence() throws {
         guard !isReadOnly else { throw TaskLinkError.invalid(persistenceError ?? "Task storage is read-only.") }
-        guard defaults.data(forKey: Self.key) == persistedData else {
+        guard defaults.data(forKey: Self.key) == persistedData,
+              persistedData != nil || defaults.object(forKey: Self.key) == nil else {
             throw TaskLinkError.invalid("Task storage changed in another instance. Reopen SidePad to load the latest saved tasks.")
         }
     }
@@ -336,10 +366,11 @@ final class WorkspaceStore: ObservableObject {
         midnightTimer = timer
     }
 
-    private func save() {
-        guard !isReadOnly else { return }
+    // Publish only after the entire write succeeds. A failed add/edit must
+    // neither navigate away nor leak uncommitted changes to other observers.
+    private func persist(tasks: [TaskItem], websites: [WebItem]) throws {
         do { try verifyPersistence() }
-        catch { persistenceError = error.localizedDescription; return }
+        catch { persistenceError = error.localizedDescription; throw error }
         let clampedWebHeight = webHeightRatio.map {
             min(Double(WindowGeometry.maximumWebHeightRatio),
                 max(Double(WindowGeometry.minimumWebHeightRatio), $0))
@@ -371,10 +402,29 @@ final class WorkspaceStore: ObservableObject {
         do {
             let data = try JSONEncoder().encode(snapshot)
             defaults.set(data, forKey: Self.key)
+            guard defaults.data(forKey: Self.key) == data else {
+                throw TaskLinkError.invalid("The workspace could not be saved. Reopen SidePad and try again.")
+            }
             persistedData = data
         } catch {
-            persistenceError = "Could not encode the workspace. Previous tasks are still available on disk."
+            let message = "Could not save the workspace. Reopen SidePad to check the last saved version."
+            persistenceError = message
+            throw TaskLinkError.invalid(message)
         }
+    }
+
+    @discardableResult
+    private func commitTasks(_ items: [TaskItem]) -> Bool {
+        do { try replaceTasks(items); taskError = nil; return true }
+        catch { taskError = error.localizedDescription; return false }
+    }
+
+    private func commitSites(_ items: [WebItem]) -> String? {
+        do {
+            try persist(tasks: tasks, websites: items)
+            websites = items
+            return nil
+        } catch { return error.localizedDescription }
     }
 
     var webItems: [WebItem] {
@@ -435,17 +485,17 @@ final class WorkspaceStore: ObservableObject {
         }
     }
     func setAutoSleep(_ id: UUID, enabled: Bool) {
+        guard !isReadOnly else { return }
         if id == WebItem.chatGPTID { chatGPTAutoSleep = enabled; return }
         guard let index = websites.firstIndex(where: { $0.id == id }) else { return }
-        websites[index].autoSleepWhenInactive = enabled
+        var items = websites
+        items[index].autoSleepWhenInactive = enabled
+        _ = commitSites(items)
     }
 
     var todayTasks: [TaskItem] { tasks.filter { !$0.isCompleted && $0.scheduled == today }.sorted { $0.sortOrder < $1.sortOrder } }
     var todayPageTasks: [TaskItem] {
-        tasks.filter { $0.scheduled == displayedDay && (showCompletedToday || !$0.isCompleted) }.sorted {
-            if $0.isCompleted != $1.isCompleted { return !$0.isCompleted }
-            return $0.sortOrder < $1.sortOrder
-        }
+        TaskScope(tasks, on: displayedDay).visible(showCompleted: showCompletedToday)
     }
     var inboxTasks: [TaskItem] { tasks.filter { !$0.isCompleted && $0.scheduled == nil && $0.filed != true }.sorted { $0.sortOrder < $1.sortOrder } }
     var otherPlans: [TaskItem] {
@@ -464,19 +514,18 @@ final class WorkspaceStore: ObservableObject {
     func capture(_ title: String, kind: CaptureKind, day: PlanDay? = nil) -> Bool {
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isReadOnly, !value.isEmpty else { return false }
-        do { try verifyPersistence() }
-        catch { persistenceError = error.localizedDescription; return false }
         var item = TaskItem(title: value, sortOrder: nextOrder(), kind: kind == .task ? nil : kind)
         item.schedule(day)
-        tasks.append(item)
-        return !isReadOnly
+        return commitTasks(tasks + [item])
     }
 
     func updateTask(_ id: UUID, title: String) {
         guard !isReadOnly else { return }
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        tasks[index].title = value
+        var updated = tasks
+        updated[index].title = value
+        commitTasks(updated)
     }
 
     func toggleCompleted(_ id: UUID) {
@@ -537,14 +586,13 @@ final class WorkspaceStore: ObservableObject {
             }
             remaining[index].parentTaskID = parent.flatMap { keptIDs.contains($0) ? $0 : nil }
         }
-        tasks = remaining
+        commitTasks(remaining)
     }
 
     /// Threads uses the existing canonical task snapshot, including its ordering/completion fields.
     func replaceTasks(_ records: [TaskItem]) throws {
-        try verifyPersistence()
         try Self.validateTasks(records)
-        _ = try JSONEncoder().encode(records)
+        try persist(tasks: records, websites: websites)
         tasks = records
     }
 
@@ -648,7 +696,7 @@ final class WorkspaceStore: ObservableObject {
         draggedTaskID = nil
         hoveredTaskSection = nil
         hoveredTaskID = nil
-        tasks = updated
+        commitTasks(updated)
     }
 
     func moveTask(_ id: UUID, by offset: Int) {
@@ -666,40 +714,34 @@ final class WorkspaceStore: ObservableObject {
             var updated = tasks
             updated[first].sortOrder = tasks[second].sortOrder
             updated[second].sortOrder = tasks[first].sortOrder
-            tasks = updated
+            commitTasks(updated)
         }
     }
 
     func addWebsite(name: String, urlText: String) -> String? {
-        guard let url = Self.websiteURL(urlText) else { return "Enter a valid HTTP or HTTPS website URL." }
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        websites.append(WebItem(name: title.isEmpty ? (url.host ?? "Website") : title, url: url))
-        selection = .web(websites.last!.id)
+        guard let item = WebsiteDraft(name: name, address: urlText).item else { return WebsiteDraft.invalid }
+        guard documents.flushAll() else { return "Save your note before opening a website." }
+        if let error = commitSites(websites + [item]) { return error }
+        selection = .web(item.id)
         return nil
     }
 
     func updateWebsite(_ id: UUID, name: String, urlText: String) -> String? {
         guard let index = websites.firstIndex(where: { $0.id == id }) else { return "Website no longer exists." }
-        guard let url = Self.websiteURL(urlText) else { return "Enter a valid HTTP or HTTPS website URL." }
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        websites[index].name = title.isEmpty ? (url.host ?? "Website") : title
-        websites[index].url = url
-        return nil
+        guard var item = WebsiteDraft(name: name, address: urlText).item else { return WebsiteDraft.invalid }
+        item.id = id
+        item.autoSleepWhenInactive = websites[index].autoSleepWhenInactive
+        var updated = websites
+        updated[index] = item
+        return commitSites(updated)
     }
 
-    private static func websiteURL(_ urlText: String) -> URL? {
-        let value = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidate = value.contains("://") ? value : "https://\(value)"
-        guard let components = URLComponents(string: candidate),
-              ["http", "https"].contains(components.scheme?.lowercased() ?? ""),
-              let host = components.host, host.contains("."),
-              let url = components.url else { return nil }
-        return url
-    }
-
-    func deleteWebsite(_ id: UUID) {
-        websites.removeAll { $0.id == id }
+    @discardableResult
+    func deleteWebsite(_ id: UUID) -> Bool {
+        guard websites.contains(where: { $0.id == id }),
+              commitSites(websites.filter { $0.id != id }) == nil else { return false }
         if selection == .web(id) { selection = .today }
+        return true
     }
 
     private func nextOrder() -> Int { (tasks.map(\.sortOrder).max() ?? -1) + 1 }

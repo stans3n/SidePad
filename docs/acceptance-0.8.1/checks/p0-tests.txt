@@ -1,0 +1,631 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[2/6] Write swift-version--58304C5D6DBC2206.txt
+[4/10] Compiling SidePad WorkspaceWindow.swift
+[5/10] Compiling SidePad WorkspaceStore.swift
+[6/10] Compiling SidePad Creation.swift
+[7/10] Emitting module SidePad
+[8/13] Compiling SidePad SettingsPresenter.swift
+[9/13] Compiling SidePad PanelController.swift
+[10/13] Compiling SidePad WorkspaceView.swift
+[10/14] Write Objects.LinkFileList
+[11/14] Linking SidePad
+[12/14] Applying SidePad
+[14/17] Compiling SidePadTests CreationTests.swift
+[15/17] Compiling SidePadTests AdaptiveWorkspaceTests.swift
+[16/17] Emitting module SidePadTests
+[17/19] Emitting module SidePadPackageTests
+[17/19] Write Objects.LinkFileList
+[18/19] Linking SidePadPackageTests
+Build complete! (10.95s)
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ThreadStorageTests started.
+◇ Suite AttachmentTests started.
+◇ Suite ProjectMemoryViewTests started.
+◇ Suite WindowPresentationTests started.
+◇ Suite CheckpointStorageTests started.
+◇ Suite ProgressTimelineTests started.
+◇ Suite ProviderReadinessTests started.
+◇ Suite IntentV2Tests started.
+◇ Suite NotionDocumentTests started.
+◇ Suite FaviconTests started.
+◇ Suite MemorySyncTests started.
+◇ Suite ProgressWorkflowTests started.
+◇ Suite ProgressStorageTests started.
+◇ Suite CaptureConfirmationTests started.
+◇ Suite WorkspaceInteractionTests started.
+◇ Suite CreationTests started.
+◇ Suite IntentTests started.
+◇ Suite LocalizationTests started.
+◇ Suite ThreadOverviewTests started.
+◇ Suite ThreadsV2LiveProbeTests started.
+◇ Suite AdaptiveWorkspaceTests started.
+◇ Suite AIProviderTests started.
+◇ Suite SidePadTests started.
+◇ Suite DocumentLibraryTests started.
+◇ Suite AgentWorkflowTests started.
+◇ Suite DailyWindowAcceptanceTests started.
+◇ Test resumeDoesNotFabricatePreviousAndPrefersExplicitNext() started.
+◇ Test resourceLinksSupportFilePathsAndRejectUnsafeSchemes() started.
+◇ Test checkpointAndTaskActivitiesRemainDistinctAndInspectionDoesNotMutate() started.
+◇ Test pinnedRemovalDoesNotSubstituteRecentlyOpenedProject() started.
+◇ Test taskTimelineRetainsHistoryAcrossThreadMovesAndDeduplicatesCopies() started.
+◇ Suite ThreadsViewStateTests started.
+◇ Test markdownRoundTripPreservesUnknownContentAndCRLF() started.
+◇ Test verificationIsRequiredPersistedAndInvalidatedByChangesOrFailure() started.
+◇ Test shortOfflineCheckpointPersistsOriginalNoteAndSnapshotWithoutTaskActivity() started.
+◇ Test connectingUsesOnlyTheBotEndpointAndCredentialHeaders() started.
+◇ Test explicitIDDoesNotFollowArbitraryURLsOrConfuseTheBlockWithItsPage() started.
+◇ Suite PanelMaterialTests started.
+◇ Test preCancelledTaskNeverSendsCredentialOrContent() started.
+◇ Test preferencesAreLocalAndExplicitLaunchOverridesLastMode() started.
+◇ Test replacingVerifiedCredentialStopsReadsAndWrites() started.
+◇ Test unsupportedOrIncompletePagesRemainReadOnly() started.
+◇ Test staleBaseOrChangedTokenNeverWrites() started.
+◇ Test pinsKeepExplicitOrderAndEmptyChoiceAcrossRestart() started.
+◇ Test ambiguousWritesAreNeverRetriedOrReportedAsSuccess() started.
+◇ Suite MarkdownEditorTests started.
+◇ Test noAmbiguousMatchesOrCompleteMultiLineOverwrites() started.
+◇ Test protectedReferencesAndSecretsAreRefusedEvenBeforePreflight() started.
+◇ Test queueReceivesRetryIntervalsAndSanitizedTerminalErrors() started.
+◇ Test editIsUniqueTargetedAndVerifiedWithAnotherRead() started.
+◇ Test invalidCursorOrPageIdentityCannotBecomeAnEditableBase() started.
+◇ Test throttleAfterSuccessfulPatchRetainsWriteIntentAndServerDelay() started.
+◇ Test portableDocumentPreservesUnicodeFencesAndRejectsUnknownProse() started.
+◇ Test explicitSchemaVersionsAndTaskStatusSemantics() started.
+◇ Test nestedListsAndOpaqueCursorsAreCheckedBeforeUsingMarkdown() started.
+◇ Test insertionAndDeletionUseOnlyOneLocalRegion() started.
+◇ Test textImportUsesCopiesRedactsSecretsAndKeepsExtractionTransient() started.
+◇ Test insertIntoExistingEmptyPageRoundTripsThePortableSubset() started.
+◇ Test dayCaptureKeepsItsCivilDateAcrossMidnightAndRestart() started.
+◇ Test confirmedLogPersistsSnapshotAndRetryIsIdempotentWithUndo() started.
+◇ Test mixedOpenParentsAndChildrenKeepDistinctIDsAndGlobalManualJourneyOrder() started.
+◇ Test incompleteSubtasksSurviveCompletedParentWithoutRepeatingParent() started.
+◇ Test highConfidenceOfflineThreadWaitsForExplicitConfirmation() started.
+◇ Test journeyIsDirectlyScopedAndUsesManualOrder() started.
+◇ Test privateDragHasNoTextAndExplicitTodayExitsDateBrowsing() started.
+◇ Test legacyFallbackAndEmptyCountsDoNotInventDatesOrStations() started.
+◇ Test completionAndReopenImmediatelyRecomputeStations() started.
+➜ Test syntheticScenariosUsingExistingConfiguration() skipped.
+◇ Test systemFallbackNamesAndIndependentPreferences() started.
+◇ Test inlineReturnKeepsTheDateAndAnUndoableEditor() started.
+◇ Test deepSeekUsesJSONAndNonThinkingAndOnlyCaptureContext() started.
+◇ Test privateSelectionsNeverExpandIntoOtherProjectsOrSnapshots() started.
+◇ Test localAutosaveSurvivesRestartWithNoQueueOrTransport() started.
+◇ Suite PlanDayTests started.
+◇ Test recentActivityDeduplicatesCopiesAndGroupsConfirmedBatchFacts() started.
+◇ Test legacyMarkdownGainsEventsWithoutRewritingHistoryOrUnknownProse() started.
+◇ Test todaySurvivesCompositionDockingCompletionAndOfflineReopen() started.
+◇ Test recognizedFilesAndCorruptCache() started.
+◇ Test latestCompletionUsesTransitionNotLaterProgressSnapshot() started.
+◇ Test testFramesRespectUsableAreaAndPhysicalEdge() started.
+◇ Test strictSchemaRejectsUnknownKeysVersionsTypesAndOperations() started.
+◇ Test deepTreeCollapseAndSearchKeepFullBreadcrumb() started.
+◇ Test nativeGlassClipsTheHostAndShadowThroughResizes() started.
+◇ Test nativeMixedInputAndMarkedComposition() started.
+◇ Test civilDatesSurviveTimeChangeAndDST() started.
+✔ Test taskTimelineRetainsHistoryAcrossThreadMovesAndDeduplicatesCopies() passed after 0.002 seconds.
+✔ Test journeyIsDirectlyScopedAndUsesManualOrder() passed after 0.002 seconds.
+✔ Suite ThreadsV2LiveProbeTests passed after 0.002 seconds.
+✔ Test mixedOpenParentsAndChildrenKeepDistinctIDsAndGlobalManualJourneyOrder() passed after 0.002 seconds.
+✔ Test legacyFallbackAndEmptyCountsDoNotInventDatesOrStations() passed after 0.002 seconds.
+✔ Test completionAndReopenImmediatelyRecomputeStations() passed after 0.002 seconds.
+✔ Test incompleteSubtasksSurviveCompletedParentWithoutRepeatingParent() passed after 0.002 seconds.
+✔ Test latestCompletionUsesTransitionNotLaterProgressSnapshot() passed after 0.001 seconds.
+◇ Test legacyTaskCreationDoesNotInventHistoricalStateOrTitle() started.
+✔ Test legacyTaskCreationDoesNotInventHistoricalStateOrTitle() passed after 0.001 seconds.
+◇ Test tasksSharingThreadKeepTheirOwnSnapshotsAndCompletionRetainsLastProgress() started.
+✔ Test tasksSharingThreadKeepTheirOwnSnapshotsAndCompletionRetainsLastProgress() passed after 0.001 seconds.
+◇ Test sameTimeEventsHaveStableIdentityAndPaginationKeepsChronologicalOrder() started.
+✔ Test sameTimeEventsHaveStableIdentityAndPaginationKeepsChronologicalOrder() passed after 0.001 seconds.
+◇ Test tenThousandEventHistoryProjectsAndPagesWithinInteractiveBudget() started.
+✔ Test recentActivityDeduplicatesCopiesAndGroupsConfirmedBatchFacts() passed after 0.005 seconds.
+✔ Suite ThreadOverviewTests passed after 0.006 seconds.
+✔ Test systemFallbackNamesAndIndependentPreferences() passed after 0.009 seconds.
+◇ Test resourcesAndArgumentsStaySeparateFromSavedContent() started.
+✔ Test deepSeekUsesJSONAndNonThinkingAndOnlyCaptureContext() passed after 0.013 seconds.
+◇ Test deepSeekRetriesTransientErrorsWithBound() started.
+✔ Test deepSeekRetriesTransientErrorsWithBound() passed after 0.002 seconds.
+◇ Test deepSeekDoesNotRetryAuthorizationFailures() started.
+✔ Test deepSeekDoesNotRetryAuthorizationFailures() passed after 0.002 seconds.
+◇ Test deepSeekRejectsMalformedAndTruncatedContent() started.
+✔ Test deepSeekRejectsMalformedAndTruncatedContent() passed after 0.002 seconds.
+◇ Test deepSeekTimeoutAndCancellation() started.
+✔ Test resourcesAndArgumentsStaySeparateFromSavedContent() passed after 0.012 seconds.
+✔ Suite LocalizationTests passed after 0.022 seconds.
+✔ Test editIsUniqueTargetedAndVerifiedWithAnotherRead() passed after 0.027 seconds.
+✔ Test nestedListsAndOpaqueCursorsAreCheckedBeforeUsingMarkdown() passed after 0.035 seconds.
+✔ Test insertIntoExistingEmptyPageRoundTripsThePortableSubset() passed after 0.040 seconds.
+10,000-event timeline projection and two pages: 0.026670098304748535 s
+✔ Test tenThousandEventHistoryProjectsAndPagesWithinInteractiveBudget() passed after 0.039 seconds.
+✔ Suite ProgressTimelineTests passed after 0.043 seconds.
+✔ Test privateDragHasNoTextAndExplicitTodayExitsDateBrowsing() passed after 0.060 seconds.
+◇ Test returnToBrowserRestoresQueryAndCreationHasVisibleSelection() started.
+✔ Test deepSeekTimeoutAndCancellation() passed after 0.060 seconds.
+◇ Test deepSeekRejectsUnencryptedEndpointAndOversizedInput() started.
+✔ Test deepSeekRejectsUnencryptedEndpointAndOversizedInput() passed after 0.001 seconds.
+◇ Test resourcesContainValidAThroughGAndEnglishExamples() started.
+✔ Test resourcesContainValidAThroughGAndEnglishExamples() passed after 0.002 seconds.
+◇ Test requestUsesDeviceCalendarAndEscapesInjectedText() started.
+✔ Test requestUsesDeviceCalendarAndEscapesInjectedText() passed after 0.001 seconds.
+◇ Test codexUnavailableIsClearAndNoShellFallback() started.
+✔ Test codexUnavailableIsClearAndNoShellFallback() passed after 0.001 seconds.
+◇ Test codexAvailabilityFailsBeforeInferenceWhenFileToolsCannotBeDisabled() started.
+✔ Test codexAvailabilityFailsBeforeInferenceWhenFileToolsCannotBeDisabled() passed after 0.001 seconds.
+◇ Test codexPassesDataViaStdinAndDisablesTools() started.
+✔ Test codexPassesDataViaStdinAndDisablesTools() passed after 0.002 seconds.
+◇ Test codexRejectsMalformedOutputAndToolEvents() started.
+✔ Test codexRejectsMalformedOutputAndToolEvents() passed after 0.004 seconds.
+◇ Test subprocessTimeoutTerminatesChild() started.
+✔ Test subprocessTimeoutTerminatesChild() passed after 0.138 seconds.
+◇ Test subprocessCancellationTerminatesChild() started.
+✔ Test subprocessCancellationTerminatesChild() passed after 0.126 seconds.
+◇ Test subprocessBoundsOutput() started.
+✔ Test subprocessBoundsOutput() passed after 0.082 seconds.
+◇ Test settingsPersistOnlyNonsecretConfiguration() started.
+✔ Test throttleAfterSuccessfulPatchRetainsWriteIntentAndServerDelay() passed after 0.627 seconds.
+✔ Test textImportUsesCopiesRedactsSecretsAndKeepsExtractionTransient() passed after 0.707 seconds.
+◇ Test rejectsUnsupportedOversizedBinaryAndCountLimit() started.
+✔ Test returnToBrowserRestoresQueryAndCreationHasVisibleSelection() passed after 0.672 seconds.
+◇ Test entryDraftsClearOnlyAfterSuccessfulWrite() started.
+✔ Test settingsPersistOnlyNonsecretConfiguration() passed after 0.292 seconds.
+➜ Test liveCodexSyntheticParse() skipped.
+✔ Suite AIProviderTests passed after 0.735 seconds.
+✔ Test preCancelledTaskNeverSendsCredentialOrContent() passed after 0.886 seconds.
+✔ Test invalidCursorOrPageIdentityCannotBecomeAnEditableBase() passed after 0.886 seconds.
+✔ Test replacingVerifiedCredentialStopsReadsAndWrites() passed after 1.042 seconds.
+✔ Test entryDraftsClearOnlyAfterSuccessfulWrite() passed after 0.313 seconds.
+◇ Test checkpointDraftRetainsOriginalSnapshotAndRetryIdentity() started.
+✔ Test pinnedRemovalDoesNotSubstituteRecentlyOpenedProject() passed after 1.053 seconds.
+✔ Test markdownRoundTripPreservesUnknownContentAndCRLF() passed after 1.057 seconds.
+✔ Test verificationIsRequiredPersistedAndInvalidatedByChangesOrFailure() passed after 1.057 seconds.
+✔ Test resourceLinksSupportFilePathsAndRejectUnsafeSchemes() passed after 1.057 seconds.
+◇ Test changedMetadataKeepsCommentsUnknownFieldsAndBody() started.
+◇ Test oldVerificationExpiresAndAStoredKeyFlagDoesNotEnableCapture() started.
+✔ Test resumeDoesNotFabricatePreviousAndPrefersExplicitNext() passed after 1.062 seconds.
+✔ Test preferencesAreLocalAndExplicitLaunchOverridesLastMode() passed after 1.061 seconds.
+✔ Test explicitIDDoesNotFollowArbitraryURLsOrConfuseTheBlockWithItsPage() passed after 1.062 seconds.
+◇ Test sidebarPreferenceMigratesAndStaysIndependentOfPanelWidth() started.
+✔ Test staleBaseOrChangedTokenNeverWrites() passed after 1.092 seconds.
+✔ Test pinsKeepExplicitOrderAndEmptyChoiceAcrossRestart() passed after 1.092 seconds.
+✔ Test noAmbiguousMatchesOrCompleteMultiLineOverwrites() passed after 1.092 seconds.
+✔ Test portableDocumentPreservesUnicodeFencesAndRejectsUnknownProse() passed after 1.112 seconds.
+✔ Test checkpointAndTaskActivitiesRemainDistinctAndInspectionDoesNotMutate() passed after 1.113 seconds.
+◇ Test initialSyncRequiresConfirmationThenDetectsBothChangedConflict() started.
+✔ Suite ProjectMemoryViewTests passed after 1.113 seconds.
+✔ Test insertionAndDeletionUseOnlyOneLocalRegion() passed after 1.118 seconds.
+✔ Test confirmedLogPersistsSnapshotAndRetryIsIdempotentWithUndo() passed after 1.118 seconds.
+✔ Test dayCaptureKeepsItsCivilDateAcrossMidnightAndRestart() passed after 1.118 seconds.
+✔ Test shortOfflineCheckpointPersistsOriginalNoteAndSnapshotWithoutTaskActivity() passed after 1.119 seconds.
+◇ Test countActionsBeforeFiltering() started.
+◇ Test firstCheckpointMigratesExactlyOnceAndBacksUpOriginalLegacyBytes() started.
+◇ Test standaloneTaskNeedsNoThreadAndHistorySurvivesLinkingCompletionAndRestart() started.
+✔ Test explicitSchemaVersionsAndTaskStatusSemantics() passed after 1.119 seconds.
+◇ Test completesExistingTaskCreatesFollowUpAndRecordsNewProgress() started.
+✔ Test rejectsUnsupportedOversizedBinaryAndCountLimit() passed after 0.413 seconds.
+◇ Test totalImportAndChineseContextBudgetsAreBounded() started.
+✔ Test highConfidenceOfflineThreadWaitsForExplicitConfirmation() passed after 1.136 seconds.
+◇ Test discardAndCancelNeverApplyPendingCreations() started.
+✔ Test checkpointDraftRetainsOriginalSnapshotAndRetryIdentity() passed after 0.108 seconds.
+✔ Test legacyMarkdownGainsEventsWithoutRewritingHistoryOrUnknownProse() passed after 1.154 seconds.
+✔ Test recognizedFilesAndCorruptCache() passed after 1.154 seconds.
+✔ Test nativeGlassClipsTheHostAndShadowThroughResizes() passed after 1.152 seconds.
+✔ Test testFramesRespectUsableAreaAndPhysicalEdge() passed after 1.153 seconds.
+✔ Test privateSelectionsNeverExpandIntoOtherProjectsOrSnapshots() passed after 1.154 seconds.
+✔ Test strictSchemaRejectsUnknownKeysVersionsTypesAndOperations() passed after 1.152 seconds.
+◇ Test taskDetailsAndTitleCommitTogether() started.
+✔ Suite PanelMaterialTests passed after 1.154 seconds.
+◇ Test typedHistoryPersistsSnapshotAndDeletedTaskIdentityAcrossRestart() started.
+◇ Test testTriggerAndDelayedHideCancellation() started.
+◇ Test cacheOnlyPaintRedirectRetryAndRelaunch() started.
+◇ Test scenarioBNestedThreadsResolveTemporaryReferences() started.
+✔ Test deepTreeCollapseAndSearchKeepFullBreadcrumb() passed after 1.152 seconds.
+◇ Test onlyConfirmedAuthorizedBodyStartsSelectedAndPreviewStaysFrozen() started.
+◇ Test reloadedExternalEditCannotBeOverwrittenByStaleDraft() started.
+✔ Test nativeMixedInputAndMarkedComposition() passed after 1.153 seconds.
+✔ Test localAutosaveSurvivesRestartWithNoQueueOrTransport() passed after 1.155 seconds.
+✔ Test civilDatesSurviveTimeChangeAndDST() passed after 1.153 seconds.
+◇ Test sameDocumentKeepsSelectionAndHistoryAcrossContainers() started.
+◇ Test carryAndFilePreserveHistoryAndCanonicalIdentity() started.
+◇ Test automaticQueueDebouncesEditsAndRefreshesAfterEdgeReturn() started.
+✔ Test connectingUsesOnlyTheBotEndpointAndCredentialHeaders() passed after 1.163 seconds.
+✔ Test taskDetailsAndTitleCommitTogether() passed after 0.057 seconds.
+◇ Test websiteNoticesFollowCurrentNavigationOnly() started.
+✔ Test unsupportedOrIncompletePagesRemainReadOnly() passed after 2.354 seconds.
+✔ Test initialSyncRequiresConfirmationThenDetectsBothChangedConflict() passed after 1.258 seconds.
+◇ Test explicitMergeKeepsUploadAsSeparateConfirmation() started.
+✔ Test changedMetadataKeepsCommentsUnknownFieldsAndBody() passed after 1.410 seconds.
+✔ Test sidebarPreferenceMigratesAndStaysIndependentOfPanelWidth() passed after 1.405 seconds.
+✔ Test oldVerificationExpiresAndAStoredKeyFlagDoesNotEnableCapture() passed after 1.410 seconds.
+◇ Test addMenuClearsAdjacentActionsAndFlipsOnSecondaryScreens() started.
+◇ Test metadataRejectsAmbiguousOrUnsupportedYAML() started.
+◇ Test liveProbeOptionsBoundRequestsAndOutput() started.
+✔ Test ambiguousWritesAreNeverRetriedOrReportedAsSuccess() passed after 2.596 seconds.
+✔ Test explicitMergeKeepsUploadAsSeparateConfirmation() passed after 0.242 seconds.
+◇ Test remoteChangeNeedsExplicitImportAndStalePreviewCannotWrite() started.
+✔ Test firstCheckpointMigratesExactlyOnceAndBacksUpOriginalLegacyBytes() passed after 1.502 seconds.
+✔ Test countActionsBeforeFiltering() passed after 1.502 seconds.
+✔ Test standaloneTaskNeedsNoThreadAndHistorySurvivesLinkingCompletionAndRestart() passed after 1.502 seconds.
+✔ Test completesExistingTaskCreatesFollowUpAndRecordsNewProgress() passed after 1.501 seconds.
+◇ Test websiteEditAndAddUseTheSameNormalizedPreview() started.
+◇ Test ordinaryLegacyEditsDoNotMigrateOrInventCheckpointFacts() started.
+◇ Test backfillResolvesTemporaryReferenceAndHasOneHistoryPreview() started.
+◇ Test staleTaskExternalFileAndInvalidLogCannotWriteProgress() started.
+✔ Test scenarioBNestedThreadsResolveTemporaryReferences() passed after 1.468 seconds.
+✔ Test testTriggerAndDelayedHideCancellation() passed after 1.468 seconds.
+◇ Test explicitInboxTaskDoesNotInheritSelectedThread() started.
+◇ Test testAutoHidePolicyAndInteractionSuppression() started.
+✔ Test typedHistoryPersistsSnapshotAndDeletedTaskIdentityAcrossRestart() passed after 1.557 seconds.
+◇ Test fractionalTimestampsEncodeAndDecodeWithoutDrift() started.
+✔ Test onlyConfirmedAuthorizedBodyStartsSelectedAndPreviewStaysFrozen() passed after 1.658 seconds.
+✔ Test reloadedExternalEditCannotBeOverwrittenByStaleDraft() passed after 1.658 seconds.
+◇ Test linkedPageNeverFallsBackToHiddenBody() started.
+◇ Test keepLocalCopyPreservesExternalBytesAndClearsOnlyOriginalDraft() started.
+✔ Test sameDocumentKeepsSelectionAndHistoryAcrossContainers() passed after 1.657 seconds.
+✔ Test carryAndFilePreserveHistoryAndCanonicalIdentity() passed after 1.657 seconds.
+◇ Test realClipboardRoundTripUsesOnlyAnIsolatedPasteboard() started.
+◇ Test oldTaskSnapshotIsRecoverableAndDayIsFrozen() started.
+✔ Test queueReceivesRetryIntervalsAndSanitizedTerminalErrors() passed after 2.836 seconds.
+✔ Test websiteNoticesFollowCurrentNavigationOnly() passed after 1.636 seconds.
+◇ Test motionIsBoundedAndHonoursReduction() started.
+✔ Test remoteChangeNeedsExplicitImportAndStalePreviewCannotWrite() passed after 0.238 seconds.
+◇ Test lostWriteResponseReconcilesAfterRestartWithoutDuplicateWrite() started.
+✔ Test addMenuClearsAdjacentActionsAndFlipsOnSecondaryScreens() passed after 0.497 seconds.
+✔ Test metadataRejectsAmbiguousOrUnsupportedYAML() passed after 0.497 seconds.
+◇ Test desktopTriggerSkipsResizeRimAndCorners() started.
+◇ Test optionalMetadataAndMissingSectionsCanBeAddedWithoutRewritingProse() started.
+✔ Test discardAndCancelNeverApplyPendingCreations() passed after 1.842 seconds.
+◇ Test confirmedTaskCannotBeCreatedAgainByRepeatedCapture() started.
+✔ Test lostWriteResponseReconcilesAfterRestartWithoutDuplicateWrite() passed after 0.156 seconds.
+◇ Test externalMetadataChangesAreNotOverwritten() started.
+✔ Test websiteEditAndAddUseTheSameNormalizedPreview() passed after 0.391 seconds.
+◇ Test legacyPreferencesFallBackIndividuallyAndNilSurvivesRestart() started.
+✔ Test ordinaryLegacyEditsDoNotMigrateOrInventCheckpointFacts() passed after 0.392 seconds.
+✔ Test staleTaskExternalFileAndInvalidLogCannotWriteProgress() passed after 0.392 seconds.
+✔ Test testAutoHidePolicyAndInteractionSuppression() passed after 0.390 seconds.
+✔ Test fractionalTimestampsEncodeAndDecodeWithoutDrift() passed after 0.302 seconds.
+✔ Test explicitInboxTaskDoesNotInheritSelectedThread() passed after 0.390 seconds.
+✔ Test liveProbeOptionsBoundRequestsAndOutput() passed after 0.546 seconds.
+✔ Test backfillResolvesTemporaryReferenceAndHasOneHistoryPreview() passed after 0.392 seconds.
+◇ Test customCheckpointHeadingIsPreservedAndMigrationFailsSafely() started.
+◇ Test taskLogsKeepIndependentSnapshotsAndOnlyThreadLogsReplaceSharedState() started.
+✔ Suite ProviderReadinessTests passed after 3.014 seconds.
+◇ Test rejectsRedundantStatusesDuplicatesAndDoubleTransitions() started.
+◇ Test testWebsiteRailRoutingAndSleepingSettings() started.
+◇ Test scenarioCAddsTwoCanonicalTasksUnderExistingThread() started.
+◇ Test malformedVersionFieldsDatesTypesAndDuplicateEventsAreRejected() started.
+✔ Test oldTaskSnapshotIsRecoverableAndDayIsFrozen() passed after 0.203 seconds.
+✔ Test realClipboardRoundTripUsesOnlyAnIsolatedPasteboard() passed after 0.203 seconds.
+✔ Test linkedPageNeverFallsBackToHiddenBody() passed after 0.203 seconds.
+✔ Test keepLocalCopyPreservesExternalBytesAndClearsOnlyOriginalDraft() passed after 0.203 seconds.
+◇ Test migrationAndLegacyJournalUseTheSameDayIdentity() started.
+◇ Test documentSwitchFinishesMarkedTextWithOriginalBinding() started.
+◇ Test resourcePolicyRejectsUnsafeTargetsWithoutOpeningAnything() started.
+◇ Test savingContextRecordsOneHistoricalSnapshotButNotesDoNotCreateFakeProgress() started.
+✔ Test inlineReturnKeepsTheDateAndAnUndoableEditor() passed after 3.021 seconds.
+◇ Test oneSettingsHostTransfersAndTheProjectDraftSurvives() started.
+✔ Test motionIsBoundedAndHonoursReduction() passed after 0.183 seconds.
+◇ Test liveReversalResizeAndReducedMotion() started.
+✔ Test totalImportAndChineseContextBudgetsAreBounded() passed after 2.409 seconds.
+◇ Test customLocationResetAndRetentionSurviveRelaunch() started.
+✔ Test desktopTriggerSkipsResizeRimAndCorners() passed after 0.634 seconds.
+✔ Test optionalMetadataAndMissingSectionsCanBeAddedWithoutRewritingProse() passed after 0.634 seconds.
+◇ Test transientSidebarNeverChangesPreferencesOrSurvivesNavigation() started.
+◇ Test hierarchyPersistsAcrossRestartAndUndoRemovesCreatedFiles() started.
+✔ Test externalMetadataChangesAreNotOverwritten() passed after 0.860 seconds.
+◇ Test localImportPreservesEvidenceTasksAndAuthoredUnknownSections() started.
+✔ Test legacyPreferencesFallBackIndividuallyAndNilSurvivesRestart() passed after 0.892 seconds.
+◇ Test staleWriterNeverPublishesWebsiteOrTaskChanges() started.
+✔ Test transientSidebarNeverChangesPreferencesOrSurvivesNavigation() passed after 0.497 seconds.
+◇ Test framesRecoverOnASmallerDisplay() started.
+✔ Test taskLogsKeepIndependentSnapshotsAndOnlyThreadLogsReplaceSharedState() passed after 1.087 seconds.
+✔ Test customCheckpointHeadingIsPreservedAndMigrationFailsSafely() passed after 1.087 seconds.
+✔ Test rejectsRedundantStatusesDuplicatesAndDoubleTransitions() passed after 1.087 seconds.
+✔ Test scenarioCAddsTwoCanonicalTasksUnderExistingThread() passed after 1.087 seconds.
+✔ Test malformedVersionFieldsDatesTypesAndDuplicateEventsAreRejected() passed after 1.087 seconds.
+✔ Test testWebsiteRailRoutingAndSleepingSettings() passed after 1.087 seconds.
+◇ Test malformedExternalEventKeepsLastValidHistoryAndRecoversAfterRepair() started.
+◇ Test contextChangesSnapshotAndLegacyResumeRemainsUntouched() started.
+◇ Test deterministicDeadlineAndInvalidCalendarDate() started.
+◇ Test testPanelAndWebViewSurviveRepeatedShowHide() started.
+◇ Test scenarioDDeepHierarchyAndTasks() started.
+◇ Test retryAndNewBatchDetectChangedCanonicalSources() started.
+✔ Test migrationAndLegacyJournalUseTheSameDayIdentity() passed after 1.084 seconds.
+✔ Test resourcePolicyRejectsUnsafeTargetsWithoutOpeningAnything() passed after 1.084 seconds.
+✔ Test documentSwitchFinishesMarkedTextWithOriginalBinding() passed after 1.084 seconds.
+◇ Test unreviewedCaptureDoesNotSerializeWorkspaceOrSelectedProject() started.
+✔ Test savingContextRecordsOneHistoricalSnapshotButNotesDoNotCreateFakeProgress() passed after 1.084 seconds.
+◇ Test compactViewHitTestingAndKeyboardFocus() started.
+◇ Test failedContextSaveRetainsDraftAndDoesNotAppendDuplicateHistoryOnRetry() started.
+◇ Test localMappingsSurviveRestartHandleMovesAndRejectStaleWriters() started.
+✔ Test customLocationResetAndRetentionSurviveRelaunch() passed after 0.578 seconds.
+◇ Test reselectingMovedCustomFolderPreservesRegistrationsAndCleanup() started.
+✔ Test confirmedTaskCannotBeCreatedAgainByRepeatedCapture() passed after 1.407 seconds.
+◇ Test confirmationRejectsTaskChangesSinceThePreview() started.
+✔ Test reselectingMovedCustomFolderPreservesRegistrationsAndCleanup() passed after 0.305 seconds.
+◇ Test cleanupExpiresOnlyRegisteredTemporaryCopiesAndPreservesMetadata() started.
+✔ Test todaySurvivesCompositionDockingCompletionAndOfflineReopen() passed after 4.592 seconds.
+✔ Suite DailyWindowAcceptanceTests passed after 4.593 seconds.
+✔ Test hierarchyPersistsAcrossRestartAndUndoRemovesCreatedFiles() passed after 1.031 seconds.
+◇ Test absentDirectoryKeepsIdentityWhenFoundationResolvesTempAlias() started.
+✔ Test localImportPreservesEvidenceTasksAndAuthoredUnknownSections() passed after 1.093 seconds.
+◇ Test transportUsesVersionAndV2AndHonoursRetryAfter() started.
+✔ Test staleWriterNeverPublishesWebsiteOrTaskChanges() passed after 1.284 seconds.
+✔ Test contextChangesSnapshotAndLegacyResumeRemainsUntouched() passed after 1.089 seconds.
+✔ Test deterministicDeadlineAndInvalidCalendarDate() passed after 1.088 seconds.
+✔ Test unreviewedCaptureDoesNotSerializeWorkspaceOrSelectedProject() passed after 1.088 seconds.
+✔ Test malformedExternalEventKeepsLastValidHistoryAndRecoversAfterRepair() passed after 1.089 seconds.
+✔ Test scenarioDDeepHierarchyAndTasks() passed after 1.089 seconds.
+✔ Test framesRecoverOnASmallerDisplay() passed after 1.092 seconds.
+◇ Test explicitHistoricalDeadlineIsPreserved() started.
+◇ Test corruptNonDataAndRejectedWritesCannotReplaceRecords() started.
+◇ Test undoDoesNotOrphanAProjectNotebook() started.
+◇ Test retriesAreIdempotentAndConflictingCheckpointIDsAreRejected() started.
+◇ Test scenariosEAndFUpdateContextWithoutCompletingOrDuplicatingTasks() started.
+◇ Test sharedRootSurvivesRepeatedModeChangesAndInterruptedFlight() started.
+◇ Test failedEventBatchRestoresExactHistoryBytesAndDuplicateAppendWritesNothing() started.
+✔ Test liveReversalResizeAndReducedMotion() passed after 2.202 seconds.
+✔ Suite WorkspaceInteractionTests passed after 5.234 seconds.
+✔ Test failedContextSaveRetainsDraftAndDoesNotAppendDuplicateHistoryOnRetry() passed after 1.157 seconds.
+✔ Test compactViewHitTestingAndKeyboardFocus() passed after 1.157 seconds.
+✔ Test localMappingsSurviveRestartHandleMovesAndRejectStaleWriters() passed after 1.157 seconds.
+✔ Test retryAndNewBatchDetectChangedCanonicalSources() passed after 1.157 seconds.
+◇ Test malformedOrSwappedMappingsStayUntouched() started.
+◇ Test broadThreadLibraryKeepsBreadcrumbsWithoutRebuildingAnIndexPerRow() started.
+◇ Test corruptWorkspaceIsReadOnlyAndNeverOverwritesOriginalBytes() started.
+◇ Test markdownStylesDoNotActivateRemoteContentOrLoseUnknownMarkup() started.
+✔ Test testPanelAndWebViewSurviveRepeatedShowHide() passed after 1.158 seconds.
+◇ Test testWorkspaceHeightsAndRailMapping() started.
+✔ Test transportUsesVersionAndV2AndHonoursRetryAfter() passed after 0.296 seconds.
+◇ Test unavailableCredentialsNeverSendRequest() started.
+Window→Edge→Window synchronous elapsed milliseconds, including assertions: [97.78000001097098, 94.95304169831797, 101.99112497502938, 100.23020836524665, 98.29937503673136, 101.84979171026498, 110.32220831839368, 111.09591671265662]
+✔ Test cleanupExpiresOnlyRegisteredTemporaryCopiesAndPreservesMetadata() passed after 1.793 seconds.
+◇ Test pendingAndActiveCapturesAreProtectedAndNeverRetentionPersists() started.
+✔ Test confirmationRejectsTaskChangesSinceThePreview() passed after 2.084 seconds.
+✔ Test unavailableCredentialsNeverSendRequest() passed after 1.211 seconds.
+◇ Test confirmationPreservesAnExternalMarkdownEditAndCreatesNoTask() started.
+◇ Test incompleteAndWarningResponsesAreNotSuccess() started.
+✔ Test absentDirectoryKeepsIdentityWhenFoundationResolvesTempAlias() passed after 1.847 seconds.
+◇ Test externalChangesConflictThenExplicitReloadPreservesEditedContent() started.
+✔ Test sharedRootSurvivesRepeatedModeChangesAndInterruptedFlight() passed after 1.449 seconds.
+◇ Test compositionDefersReparentingAndSelectionTravelsWithText() started.
+2,001-thread tree projection: 0.00960695743560791 s
+✔ Test pendingAndActiveCapturesAreProtectedAndNeverRetentionPersists() passed after 0.494 seconds.
+◇ Test missingFilesAreGracefulAndMissingFolderIsReported() started.
+✔ Test explicitHistoricalDeadlineIsPreserved() passed after 1.531 seconds.
+✔ Test failedEventBatchRestoresExactHistoryBytesAndDuplicateAppendWritesNothing() passed after 1.531 seconds.
+✔ Test undoDoesNotOrphanAProjectNotebook() passed after 1.531 seconds.
+◇ Test ambiguityStagesNoWritesAndExplicitTargetPreservesOtherThread() started.
+✔ Test corruptNonDataAndRejectedWritesCannotReplaceRecords() passed after 1.531 seconds.
+✔ Test scenariosEAndFUpdateContextWithoutCompletingOrDuplicatingTasks() passed after 1.531 seconds.
+◇ Test verifyingPersistedEvidenceDoesNotReloadOrRewriteExternalChanges() started.
+◇ Test missingDestinationLeavesInboxIntact() started.
+◇ Test scenarioGAmbiguityDoesNotChooseArbitraryTarget() started.
+✔ Suite CreationTests passed after 6.723 seconds.
+✔ Test broadThreadLibraryKeepsBreadcrumbsWithoutRebuildingAnIndexPerRow() passed after 1.765 seconds.
+✔ Test corruptWorkspaceIsReadOnlyAndNeverOverwritesOriginalBytes() passed after 1.765 seconds.
+✔ Test retriesAreIdempotentAndConflictingCheckpointIDsAreRejected() passed after 1.835 seconds.
+✔ Test malformedOrSwappedMappingsStayUntouched() passed after 1.766 seconds.
+✔ Test testWorkspaceHeightsAndRailMapping() passed after 1.765 seconds.
+✔ Test markdownStylesDoNotActivateRemoteContentOrLoseUnknownMarkup() passed after 1.765 seconds.
+◇ Test applicationAndReaderActionsUseExplicitTargetsWithoutLaunching() started.
+◇ Test checklistsAndFenceEditsAreLocal() started.
+✔ Suite ThreadsViewStateTests passed after 7.026 seconds.
+◇ Test testWebsiteSleepPreferenceAndRuntime() started.
+◇ Test longTaskHierarchyValidatesAndMovesWithoutRepeatedAncestorScans() started.
+◇ Test externalAndStaleDraftEditsAreNeverOverwritten() started.
+✔ Test incompleteAndWarningResponsesAreNotSuccess() passed after 0.874 seconds.
+◇ Test writeUsesExactMatchAndDoesNotRetryAmbiguousServerFailure() started.
+✔ Test missingFilesAreGracefulAndMissingFolderIsReported() passed after 0.648 seconds.
+◇ Test symlinkInputsManifestStorageAndCleanupCannotReachOutside() started.
+✔ Test compositionDefersReparentingAndSelectionTravelsWithText() passed after 1.336 seconds.
+◇ Test hiddenEdgeUsesEventsAndSuspendsWhileInteracting() started.
+✔ Test confirmationPreservesAnExternalMarkdownEditAndCreatesNoTask() passed after 1.510 seconds.
+◇ Test ambiguousOfflineInputHasNoPreviewAndNoWrites() started.
+✔ Test cacheOnlyPaintRedirectRetryAndRelaunch() passed after 7.040 seconds.
+◇ Test staleResponseCannotReplaceNewerIcon() started.
+✔ Test externalChangesConflictThenExplicitReloadPreservesEditedContent() passed after 1.716 seconds.
+◇ Test externalAdditionAndRemovalBothBlockStaleCommits() started.
+5,000-task deep hierarchy validate + link: 0.199475667 seconds
+✔ Test protectedReferencesAndSecretsAreRefusedEvenBeforePreflight() passed after 8.746 seconds.
+✔ Suite NotionDocumentTests passed after 8.746 seconds.
+✔ Test writeUsesExactMatchAndDoesNotRetryAmbiguousServerFailure() passed after 1.403 seconds.
+◇ Test emptyPageUsesNonDestructiveAppend() started.
+✔ Test symlinkInputsManifestStorageAndCleanupCannotReachOutside() passed after 1.402 seconds.
+◇ Test pathTraversalAndReplacedFileRegistrationsAreRejected() started.
+✔ Test automaticQueueDebouncesEditsAndRefreshesAfterEdgeReturn() passed after 7.597 seconds.
+◇ Test staleInstancesAndCorruptFilesCannotOverwrite() started.
+✔ Test ambiguityStagesNoWritesAndExplicitTargetPreservesOtherThread() passed after 2.037 seconds.
+✔ Test missingDestinationLeavesInboxIntact() passed after 2.037 seconds.
+◇ Test nestedPreviewAndBeforeAfterContextUseHumanNames() started.
+✔ Test scenarioGAmbiguityDoesNotChooseArbitraryTarget() passed after 2.037 seconds.
+✔ Test verifyingPersistedEvidenceDoesNotReloadOrRewriteExternalChanges() passed after 2.037 seconds.
+◇ Test relativeDatesUseDeviceTimezoneAndRejectImpossibleDates() started.
+◇ Test longHistoryLoadsAppendsAndNoOpCommitDoesNotRewriteFiles() started.
+✔ Suite PlanDayTests passed after 8.759 seconds.
+✔ Test oneSettingsHostTransfersAndTheProjectDraftSurvives() passed after 5.785 seconds.
+◇ Test paintResizeSettingsAndSleepDoNotStartRequests() started.
+✔ Test applicationAndReaderActionsUseExplicitTargetsWithoutLaunching() passed after 1.785 seconds.
+◇ Test localExportUsesPrivateNewFileAndRejectsSyncedLocations() started.
+✔ Test checklistsAndFenceEditsAreLocal() passed after 1.785 seconds.
+◇ Test nestedEditingAndNativeReturn() started.
+✔ Test hiddenEdgeUsesEventsAndSuspendsWhileInteracting() passed after 0.888 seconds.
+✔ Suite WindowPresentationTests passed after 8.865 seconds.
+✔ Test testWebsiteSleepPreferenceAndRuntime() passed after 1.839 seconds.
+✔ Test longTaskHierarchyValidatesAndMovesWithoutRepeatedAncestorScans() passed after 1.839 seconds.
+✔ Test externalAndStaleDraftEditsAreNeverOverwritten() passed after 1.839 seconds.
+◇ Test testV04SnapshotDecodesWithoutNewFields() started.
+◇ Test handoffContainsStableIdentitySavedContextBoundedHistoryAndLiteralUserText() started.
+◇ Test savedCheckpointsAndActivitySnapshotsCannotBeRewrittenThroughStore() started.
+✔ Test emptyPageUsesNonDestructiveAppend() passed after 0.117 seconds.
+✔ Suite MemorySyncTests passed after 8.867 seconds.
+✔ Test staleInstancesAndCorruptFilesCannotOverwrite() passed after 0.118 seconds.
+◇ Test privateTasksCannotEnterSyncByReference() started.
+✔ Test privateTasksCannotEnterSyncByReference() passed after 0.205 seconds.
+◇ Test scopedDefaultsNeverGrantPermissionAndRevocationSurvivesRestart() started.
+✔ Test ambiguousOfflineInputHasNoPreviewAndNoWrites() passed after 1.134 seconds.
+✔ Suite CaptureConfirmationTests passed after 9.118 seconds.
+✔ Test pathTraversalAndReplacedFileRegistrationsAreRejected() passed after 0.369 seconds.
+◇ Test readOnlyDirectoryRejectsImportWithoutTouchingOriginal() started.
+✔ Test scopedDefaultsNeverGrantPermissionAndRevocationSurvivesRestart() passed after 0.055 seconds.
+◇ Test pageMappingIsUniqueAndLinkedPageNeverWrites() started.
+✔ Test externalAdditionAndRemovalBothBlockStaleCommits() passed after 0.942 seconds.
+◇ Test invalidFilesBlockWritesWithoutOverwritingAndReloadCanRecover() started.
+Progress storage benchmark: 5,000 events, 1732593 bytes; create/reopen/append + five no-ops 2.6393425 seconds; no-ops 0.213500458 seconds
+✔ Test pageMappingIsUniqueAndLinkedPageNeverWrites() passed after 2.700 seconds.
+◇ Test remoteImportWaitsForEditingAndPreservesNewLocalDraft() started.
+✔ Test nestedPreviewAndBeforeAfterContextUseHumanNames() passed after 3.079 seconds.
+✔ Test relativeDatesUseDeviceTimezoneAndRejectImpossibleDates() passed after 3.079 seconds.
+◇ Test boundedContextIncludesRecentCompletedAndExplicitOtherProjectOnly() started.
+◇ Test offlineChineseAndEnglishCaptureAndExplicitChild() started.
+✔ Test longHistoryLoadsAppendsAndNoOpCommitDoesNotRewriteFiles() passed after 3.079 seconds.
+✔ Suite ProgressStorageTests passed after 11.840 seconds.
+✔ Test localExportUsesPrivateNewFileAndRejectsSyncedLocations() passed after 3.028 seconds.
+✔ Test nestedEditingAndNativeReturn() passed after 3.028 seconds.
+✔ Test handoffContainsStableIdentitySavedContextBoundedHistoryAndLiteralUserText() passed after 2.974 seconds.
+✔ Test testV04SnapshotDecodesWithoutNewFields() passed after 2.974 seconds.
+✔ Test savedCheckpointsAndActivitySnapshotsCannotBeRewrittenThroughStore() passed after 2.973 seconds.
+✔ Suite ProgressWorkflowTests passed after 11.840 seconds.
+◇ Test testTaskWebsiteAndPreferencesPersist() started.
+◇ Test headingConstraintAndFencedCodePreserveCRLF() started.
+✔ Suite AgentWorkflowTests passed after 11.840 seconds.
+◇ Test checkpointFailureRollsBackOriginalBytesWhileRetainingMigrationBackup() started.
+✔ Test readOnlyDirectoryRejectsImportWithoutTouchingOriginal() passed after 2.718 seconds.
+◇ Test pdfTextExtractionAndEmptyPDFError() started.
+✔ Test remoteImportWaitsForEditingAndPreservesNewLocalDraft() passed after 0.038 seconds.
+◇ Test interruptedWriteAndFurtherTypingReconcileExactlyOnce() started.
+✔ Test interruptedWriteAndFurtherTypingReconcileExactlyOnce() passed after 0.119 seconds.
+◇ Test retrySurvivesOfflineAndRateLimitedPreflight() started.
+✔ Test retrySurvivesOfflineAndRateLimitedPreflight() passed after 0.026 seconds.
+◇ Test disconnectMidReadStopsPendingWriteAndReconnectRequiresReview() started.
+✔ Test invalidFilesBlockWritesWithoutOverwritingAndReloadCanRecover() passed after 2.883 seconds.
+◇ Test duplicateIDsCyclesOrphansAndInvalidFilenamesAreRejected() started.
+✔ Test disconnectMidReadStopsPendingWriteAndReconnectRequiresReview() passed after 0.055 seconds.
+◇ Test unsupportedAndDivergingFirstPageAreNeverOverwritten() started.
+✔ Test headingConstraintAndFencedCodePreserveCRLF() passed after 0.235 seconds.
+✔ Test boundedContextIncludesRecentCompletedAndExplicitOtherProjectOnly() passed after 0.236 seconds.
+✔ Test testTaskWebsiteAndPreferencesPersist() passed after 0.236 seconds.
+✔ Test pdfTextExtractionAndEmptyPDFError() passed after 0.234 seconds.
+✔ Test checkpointFailureRollsBackOriginalBytesWhileRetainingMigrationBackup() passed after 0.235 seconds.
+◇ Test longDocumentAndRapidEditing() started.
+◇ Test mixedBatchAppliesAndReversesCompletionCreationAndProgress() started.
+◇ Test nativeOCRIsExplicitlyTextOnly() started.
+◇ Test malformedCheckpointVersionAndUnknownFieldsFailClosed() started.
+◇ Test testDragPlacementAndClearCompletedPersist() started.
+✔ Test unsupportedAndDivergingFirstPageAreNeverOverwritten() passed after 0.016 seconds.
+◇ Test permissionAndBodyAreRecheckedImmediatelyBeforeDispatch() started.
+✔ Test permissionAndBodyAreRecheckedImmediatelyBeforeDispatch() passed after 0.049 seconds.
+◇ Test restoredAuthorizationCannotQueuePrivateTextTypedWithoutManifest() started.
+✔ Test offlineChineseAndEnglishCaptureAndExplicitChild() passed after 0.307 seconds.
+◇ Test invalidBatchReferencesAndDuplicateIDsNeverMutate() started.
+✔ Test restoredAuthorizationCannotQueuePrivateTextTypedWithoutManifest() passed after 0.012 seconds.
+◇ Test blockedManifestWriteStillRevokesOwnKey() started.
+✔ Test duplicateIDsCyclesOrphansAndInvalidFilenamesAreRejected() passed after 0.131 seconds.
+◇ Test batchFailureRestoresExactOriginalBytesAndModel() started.
+Markdown editor 67500 UTF16 units, 5000 lines. Initial ms 220.4708333592862, 100 inserts ms 447.2517916583456, last styled UTF16 units 116
+✔ Test blockedManifestWriteStillRevokesOwnKey() passed after 1.191 seconds.
+✔ Test mixedBatchAppliesAndReversesCompletionCreationAndProgress() passed after 1.269 seconds.
+◇ Test staleDisconnectLeavesTheActiveCredentialAlone() started.
+◇ Test interruptedCrossStoreCommitRecoversOnlyUnchangedStates() started.
+✔ Test nativeOCRIsExplicitlyTextOnly() passed after 1.366 seconds.
+✔ Test malformedCheckpointVersionAndUnknownFieldsFailClosed() passed after 1.367 seconds.
+✔ Test testDragPlacementAndClearCompletedPersist() passed after 1.367 seconds.
+✔ Test longDocumentAndRapidEditing() passed after 1.366 seconds.
+✔ Suite AttachmentTests passed after 13.443 seconds.
+✔ Suite MarkdownEditorTests passed after 13.443 seconds.
+◇ Test handoffIncludesCheckpointEvidenceAndEscapesUntrustedMarkdown() started.
+◇ Test testIndependentPresentation() started.
+✔ Test staleResponseCannotReplaceNewerIcon() passed after 5.248 seconds.
+✔ Suite FaviconTests passed after 13.445 seconds.
+✔ Test staleDisconnectLeavesTheActiveCredentialAlone() passed after 0.105 seconds.
+◇ Test blankRemoteRequiresReviewAndStopLeavesNoJobs() started.
+✔ Test blankRemoteRequiresReviewAndStopLeavesNoJobs() passed after 0.056 seconds.
+◇ Test cloudAndSymlinkBoundaries() started.
+✔ Test invalidBatchReferencesAndDuplicateIDsNeverMutate() passed after 1.360 seconds.
+◇ Test executorRequiresConfirmationForEveryCreationRegardlessOfConfidence() started.
+✔ Test batchFailureRestoresExactOriginalBytesAndModel() passed after 1.354 seconds.
+◇ Test rollbackNeverOverwritesAConcurrentExternalEdit() started.
+✔ Test cloudAndSymlinkBoundaries() passed after 0.029 seconds.
+✔ Test interruptedCrossStoreCommitRecoversOnlyUnchangedStates() passed after 0.191 seconds.
+✔ Test testIndependentPresentation() passed after 0.093 seconds.
+✔ Test handoffIncludesCheckpointEvidenceAndEscapesUntrustedMarkdown() passed after 0.093 seconds.
+◇ Test testRevealClampDockDetectionAndFloatingRestore() started.
+✔ Suite DocumentLibraryTests passed after 13.537 seconds.
+◇ Test failedBatchDoesNotLeaveTasksOrThreadChanges() started.
+◇ Test externalHistoryLossRetainsLoadedEvidenceAndRecoveryBytes() started.
+✔ Test executorRequiresConfirmationForEveryCreationRegardlessOfConfidence() passed after 0.118 seconds.
+◇ Test executorExternalConflictDoesNotCreateTasks() started.
+✔ Test rollbackNeverOverwritesAConcurrentExternalEdit() passed after 0.121 seconds.
+◇ Test symbolicLinksDoNotReadOrOverwriteOutsideTheThreadDirectory() started.
+✔ Test testRevealClampDockDetectionAndFloatingRestore() passed after 0.127 seconds.
+◇ Test testDetachFrameKeepsDockedSize() started.
+✔ Test externalHistoryLossRetainsLoadedEvidenceAndRecoveryBytes() passed after 0.128 seconds.
+✔ Test failedBatchDoesNotLeaveTasksOrThreadChanges() passed after 0.128 seconds.
+◇ Test conflictCopyKeepsHistoricalIdentityAndSourceProvenance() started.
+◇ Test aiCaptureCannotSilentlyUseOfflineParser() started.
+✔ Test aiCaptureCannotSilentlyUseOfflineParser() passed after 0.010 seconds.
+✔ Test executorExternalConflictDoesNotCreateTasks() passed after 0.049 seconds.
+✔ Suite IntentV2Tests passed after 13.676 seconds.
+◇ Test coordinatorUndoAndUndoConflictProtectLaterChanges() started.
+✔ Test symbolicLinksDoNotReadOrOverwriteOutsideTheThreadDirectory() passed after 0.049 seconds.
+◇ Test rejectedSectionInjectionCannotPartiallyWriteABatch() started.
+✔ Test testDetachFrameKeepsDockedSize() passed after 0.014 seconds.
+◇ Test testPlacementWebHeightAndMinimalRailPersist() started.
+✔ Test conflictCopyKeepsHistoricalIdentityAndSourceProvenance() passed after 0.042 seconds.
+◇ Test fencedCheckpointHeadingAndUnicodeNoteDoNotChangeAuthoredBytes() started.
+✔ Test coordinatorUndoAndUndoConflictProtectLaterChanges() passed after 0.263 seconds.
+◇ Test taskMetadataAndThreadsSelectionSurviveRestartAndLegacyShape() started.
+✔ Test rejectedSectionInjectionCannotPartiallyWriteABatch() passed after 0.937 seconds.
+✔ Suite ThreadStorageTests passed after 14.617 seconds.
+✔ Test testPlacementWebHeightAndMinimalRailPersist() passed after 0.953 seconds.
+◇ Test testIndependentWorkspaceSizesAndTodayFit() started.
+✔ Test fencedCheckpointHeadingAndUnicodeNoteDoNotChangeAuthoredBytes() passed after 0.938 seconds.
+◇ Test confirmedIntentUndoRemovesOnlyItsNewActivityAndKeepsCheckpointEvidence() started.
+✔ Test taskMetadataAndThreadsSelectionSurviveRestartAndLegacyShape() passed after 0.710 seconds.
+◇ Test taskHierarchyRejectsCyclesAndDeletionPreservesDescendants() started.
+✔ Test testIndependentWorkspaceSizesAndTodayFit() passed after 0.076 seconds.
+◇ Test testTodayWidthAndWebsiteTitlePersistAcrossSelections() started.
+✔ Test confirmedIntentUndoRemovesOnlyItsNewActivityAndKeepsCheckpointEvidence() passed after 0.066 seconds.
+✔ Suite CheckpointStorageTests passed after 14.713 seconds.
+✔ Test taskHierarchyRejectsCyclesAndDeletionPreservesDescendants() passed after 0.069 seconds.
+◇ Test failedProviderLeavesWorkspaceUnchanged() started.
+✔ Test testTodayWidthAndWebsiteTitlePersistAcrossSelections() passed after 0.021 seconds.
+◇ Test testDockedFrameTracksFloatingCenterAtBothEdges() started.
+✔ Test failedProviderLeavesWorkspaceUnchanged() passed after 0.011 seconds.
+◇ Test duplicateUnfinishedTasksAreRejectedWithoutBlockingDifferentWork() started.
+✔ Test testDockedFrameTracksFloatingCenterAtBothEdges() passed after 0.012 seconds.
+✔ Test duplicateUnfinishedTasksAreRejectedWithoutBlockingDifferentWork() passed after 0.012 seconds.
+◇ Test duplicateBatchTasksAndSubtasksRejectTheEntirePlan() started.
+◇ Test testTodayHeightIncludesCurrentRailAndScreenCap() started.
+✔ Test duplicateBatchTasksAndSubtasksRejectTheEntirePlan() passed after 0.005 seconds.
+◇ Test previewShowsContextTargetsDatesAndPriority() started.
+✔ Test testTodayHeightIncludesCurrentRailAndScreenCap() passed after 0.010 seconds.
+◇ Test testEmptyDestinationAppendsWithoutChangingNonemptyPlacement() started.
+✔ Test previewShowsContextTargetsDatesAndPriority() passed after 0.013 seconds.
+◇ Test confirmedAIProgressPreservesLegacyProseAndHistoricalSnapshots() started.
+✔ Test testEmptyDestinationAppendsWithoutChangingNonemptyPlacement() passed after 0.013 seconds.
+◇ Test testActionMenuHoldAndTodayResizePolicy() started.
+✔ Test confirmedAIProgressPreservesLegacyProseAndHistoricalSnapshots() passed after 0.058 seconds.
+✔ Suite IntentTests passed after 14.823 seconds.
+✔ Test paintResizeSettingsAndSleepDoNotStartRequests() passed after 6.201 seconds.
+◇ Test captureColumnsAndNativePopupHitArea() started.
+✔ Test testActionMenuHoldAndTodayResizePolicy() passed after 0.242 seconds.
+◇ Test testFaviconLinkDiscovery() started.
+✔ Test testFaviconLinkDiscovery() passed after 0.215 seconds.
+◇ Test testSideAndPinChangesApplyImmediately() started.
+✔ Test testSideAndPinChangesApplyImmediately() passed after 0.260 seconds.
+◇ Test testLiveWorkspaceFramesAndFloatingResize() started.
+✔ Test captureColumnsAndNativePopupHitArea() passed after 0.772 seconds.
+◇ Test keyboardEntryKeepsShiftReturnAndSubmitsTheChosenKind() started.
+✔ Test testLiveWorkspaceFramesAndFloatingResize() passed after 0.683 seconds.
+◇ Test testLiveTodayWidthSurvivesHideRevealAndWorkspaceSwitch() started.
+✔ Test testLiveTodayWidthSurvivesHideRevealAndWorkspaceSwitch() passed after 0.318 seconds.
+✔ Suite SidePadTests passed after 16.492 seconds.
+✔ Test keyboardEntryKeepsShiftReturnAndSubmitsTheChosenKind() passed after 0.733 seconds.
+◇ Test settingsCategoriesIgnoreCrossItemDragsAndRetainKeyboardFocus() started.
+✔ Test settingsCategoriesIgnoreCrossItemDragsAndRetainKeyboardFocus() passed after 0.825 seconds.
+✔ Suite AdaptiveWorkspaceTests passed after 17.341 seconds.
+✔ Test run with 271 tests in 30 suites passed after 17.342 seconds.

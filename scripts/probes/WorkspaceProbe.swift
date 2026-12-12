@@ -81,7 +81,7 @@ import SwiftUI
         let root = URL(fileURLWithPath: output)
         let store = c.store
         let project = c.threads.threads.first { $0.title == "SidePad" }!
-        let sample = "# Field notes\n\nReview the **window switch** and log the result.\n今天的计划 · 先写草稿，再整理项目。\n\n- [x] Confirm the offline save\n- [ ] Review the next checkpoint\n\t- Include the test notes"
+        let sample = "# Field notes\n\nReview the **window switch** and log the result.\n今天的计划 · 先写草稿，再整理项目。\n\n- [x] Confirm the offline save\n- [ ] Review the next checkpoint\n\t- Include the test notes\n\n[Field guide](https://example.org) · `Code`\n\n```swift\nlet day = 14\n```"
         var lines = [String]()
         func record(_ line: String) {
             lines.append(line)
@@ -90,19 +90,33 @@ import SwiftUI
                 try! lines.joined(separator: "\n").write(to: root.appendingPathComponent(label + ".txt"), atomically: true, encoding: .utf8)
             }
         }
+        // A failed assertion is a QA result, never a crash dialog obscuring the next run.
+        func check(_ condition: @autoclosure () -> Bool, line: Int = #line) {
+            guard condition() else {
+                record("FAILED WorkspaceProbe.swift line \(line) key=\(NSApp.keyWindow?.title ?? "none") active=\(NSApp.isActive)")
+                exit(1)
+            }
+        }
         func settle(_ ms: Int = 300) async { try? await Task.sleep(for: .milliseconds(ms)) }
         func capture(_ w: NSWindow, _ name: String, wait: Int = 370) async {
             await settle(wait)
             w.contentView?.layoutSubtreeIfNeeded()
             w.displayIfNeeded()
-            precondition(w.isVisible && w.windowNumber > 0)
+            check(w.isVisible && w.windowNumber > 0)
             let file = root.appendingPathComponent(label + "-" + name + ".png")
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             p.arguments = ["-x", "-o", "-l", "\(w.windowNumber)", file.path]
             try! p.run()
             p.waitUntilExit()
-            precondition(p.terminationStatus == 0 && FileManager.default.fileExists(atPath: file.path))
+            if p.terminationStatus != 0 || !FileManager.default.fileExists(atPath: file.path) {
+                // A background WindowServer session may lack a composited image.
+                let view = w.contentView!
+                let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                view.cacheDisplay(in: view.bounds, to: image)
+                try! image.representation(using: .png, properties: [:])!.write(to: file)
+                record("\(name): native contentView cache, window furniture unavailable")
+            }
             record("\(name) frame \(w.frame.size) content \(w.contentView!.frame.size)")
         }
         func resize(_ w: NSWindow, _ x: CGFloat, _ y: CGFloat) {
@@ -110,7 +124,7 @@ import SwiftUI
             w.center()
         }
         func settings(_ selector: String = "showSettings") {
-            precondition(NSApp.sendAction(Selector((selector)), to: NSApp.delegate, from: nil))
+            check(NSApp.sendAction(Selector((selector)), to: NSApp.delegate, from: nil))
         }
         func separate() -> NSWindow {
             NSApp.windows.first { $0.isVisible && $0 !== c.window && $0 !== c.panel && $0.styleMask.contains(.titled) }!
@@ -118,30 +132,47 @@ import SwiftUI
         record(ProcessInfo.processInfo.operatingSystemVersionString)
         record("Build: " + (env["SIDEPAD_PROBE_CONFIGURATION"] ?? "debug"))
         if env["SIDEPAD_PROBE_REOPEN"] == "1" {
-            precondition(c.presentation.mode == .window && !c.panel.isVisible && c.window.isVisible)
-            precondition(!c.settings.isOpen && Localization.shared.choice == .simplifiedChinese)
-            precondition(!c.presentation.sidebarExpanded && store.tasks.contains { $0.title == "Draft a short test report" })
-            precondition(store.documents.document(.day(store.displayedDay)).record.body == sample)
-            precondition(store.documents.settings.grants.isEmpty && store.documents.jobs.isEmpty)
+            check(c.presentation.mode == .window && !c.panel.isVisible && c.window.isVisible)
+            check(!c.settings.isOpen && Localization.shared.choice == .simplifiedChinese)
+            check(!c.presentation.sidebarExpanded && store.tasks.contains { $0.title == "Draft a short test report" })
+            check(store.documents.document(.day(store.displayedDay)).record.body == sample)
+            check(store.documents.settings.grants.isEmpty && store.documents.jobs.isEmpty)
             await capture(c.window, "reopened")
-            precondition(c.webContent.webView == nil)
+            check(c.webContent.webView == nil)
             try! "Window, language, sidebar, project, task and daily notebook restored. Zero grants and jobs."
                 .write(to: root.appendingPathComponent("reopen.txt"), atomically: true, encoding: .utf8)
             NSApp.terminate(nil)
             return
         }
+        #if NEXT
+        Measurements.rss("initial", record)
+        Measurements.actions(record)
+        #endif
         Localization.shared.choice = .english
         NSApp.appearance = NSAppearance(named: .aqua)
         let doc = store.documents.document(.day(store.displayedDay))
         doc.edit(sample)
-        precondition(doc.flush())
-        if store.websites.isEmpty { precondition(store.addWebsite(name: "Field Atlas", urlText: "https://atlas.example.org/") == nil) }
+        check(doc.flush())
+        if store.websites.isEmpty { check(store.addWebsite(name: "Field Atlas", urlText: "https://atlas.example.org/") == nil) }
         let site = store.websites[0]
         c.webContent.sleep(site.id)
         store.selection = .tasks
         c.switchMode(to: .window, animated: false)
         let w = c.window
         resize(w, 900, 720)
+        NSApp.activate()
+        w.makeKeyAndOrderFront(nil)
+        await settle()
+        for _ in 0..<12 {
+            if w.isKeyWindow && NSApp.isActive { break }
+            await settle(250)
+        }
+        record("Desktop fixture key=\(w.isKeyWindow) active=\(NSApp.isActive)")
+        let interactive = w.isKeyWindow && NSApp.isActive
+        if !interactive {
+            check(env["SIDEPAD_PROBE_ALLOW_BACKGROUND"] == "1")
+            record("INCOMPLETE foreground unavailable. Skip desktop shortcuts, menu tracking, hover, key-window focus and full screen.")
+        }
         await capture(w, "tasks-empty-inbox")
         store.capture("Questions for Monday’s review", kind: .idea)
         store.capture("https://example.org/reference", kind: .link)
@@ -155,14 +186,14 @@ import SwiftUI
         }
         let picker = views(CaptureTypePicker.Popup.self, in: c.workspaceRoot).first!
         record("Inbox popup bounds \(picker.bounds) items \(picker.itemTitles)")
-        precondition(picker.itemTitles.count == 5 && picker.bounds.width == 36 && picker.bounds.height == 36)
+        check(picker.itemTitles.count == 5 && picker.bounds.width == 36 && picker.bounds.height == 36)
         let fields = views(NSTextField.self, in: c.workspaceRoot)
         for field in fields {
             let rect = field.alignmentRect(forFrame: field.frame)
             let origin = field.superview!.convert(rect, to: nil).minX
             if field.placeholderString?.isEmpty == false {
                 record("Field \(field.placeholderString!) at \(field.convert(field.bounds, to: nil)), text x \(origin)")
-                precondition(abs(origin - picker.convert(picker.bounds, to: nil).midX - 22) <= 1)
+                check(abs(origin - picker.convert(picker.bounds, to: nil).midX - 22) <= 1)
             }
         }
         func key(_ value: String, _ code: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
@@ -175,28 +206,28 @@ import SwiftUI
         func checkAdd(_ owner: NSWindow) {
             let plus = views(RailActionButton.self, in: c.workspaceRoot).first!
             let rect = owner.convertToScreen(plus.convert(plus.bounds, to: nil))
-            let check = MenuProbe()
+            let observer = MenuProbe()
             let peeking = c.presentation.sidebarPeeking
             let responder = owner.firstResponder
-            check.inspect = {
-                precondition(c.isActionMenuPresented && c.suspendsAutoHide)
-                precondition(c.presentation.sidebarPeeking == peeking)
+            observer.inspect = {
+                check(c.isActionMenuPresented && c.suspendsAutoHide)
+                check(c.presentation.sidebarPeeking == peeking)
             }
-            check.begin()
+            observer.begin()
             plus.performClick(nil)
-            check.end()
-            record("Add \(rect), menu \(check.frame) \(check.titles), Escape \(!check.cancelledByTimeout), focus \(responder === owner.firstResponder)")
-            precondition(!c.isActionMenuPresented && check.titles == ["Add Task…", "Add Website…"])
-            precondition(!check.cancelledByTimeout && !check.frame.isEmpty && owner.firstResponder === responder)
-            precondition(plus.leadingRail ? check.frame.minX >= rect.maxX : check.frame.maxX <= rect.minX)
+            observer.end()
+            record("Add \(rect), menu \(observer.frame) \(observer.titles), Escape \(!observer.cancelledByTimeout), focus \(responder === owner.firstResponder)")
+            check(!c.isActionMenuPresented && observer.titles == ["Add Task…", "Add Website…"])
+            check(!observer.cancelledByTimeout && !observer.frame.isEmpty && owner.firstResponder === responder)
+            check(plus.leadingRail ? observer.frame.minX >= rect.maxX : observer.frame.maxX <= rect.minX)
         }
-        checkAdd(w)
+        if interactive { checkAdd(w) }
         let toggle = c.workspaceWindow.sidebar.button
         let firstFrame = toggle.convert(toggle.bounds, to: nil)
         let zoom = w.standardWindowButton(.zoomButton)!
         let green = zoom.convert(zoom.bounds, to: nil)
         record("System zoom \(green), sidebar \(firstFrame)")
-        precondition(firstFrame.minX > green.maxX && abs(firstFrame.midY - green.midY) <= 2)
+        check(firstFrame.minX > green.maxX && abs(firstFrame.midY - green.midY) <= 2)
         func mouse(_ window: NSWindow, _ type: NSEvent.EventType, x: CGFloat, top: CGFloat, clicks: Int = 1) {
             let e = NSEvent.mouseEvent(with: type, location: .init(x: x, y: window.frame.height - top),
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -205,11 +236,16 @@ import SwiftUI
         }
         func move(_ x: CGFloat, _ top: CGFloat = 140) { mouse(w, .mouseMoved, x: x, top: top) }
         func peek() async {
-            move(80)
-            move(6)
-            await settle(260)
+            for _ in 0..<3 {
+                if !w.isKeyWindow { NSApp.activate(); w.makeKeyAndOrderFront(nil); await settle() }
+                move(80)
+                move(6)
+                await settle(260)
+                if c.presentation.sidebarPeeking { break }
+                record("Dwell interrupted, key=\(w.isKeyWindow), active=\(NSApp.isActive), busy=\(c.panelInteractionActive)")
+            }
             record("Hover at 6 pt → \(c.presentation.sidebarPeeking), key \(w.isKeyWindow)")
-            precondition(c.presentation.sidebarPeeking && !c.presentation.sidebarExpanded)
+            check(c.presentation.sidebarPeeking && !c.presentation.sidebarExpanded)
         }
         func escape() {
             w.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -217,67 +253,77 @@ import SwiftUI
                 characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
         }
         #endif
-        let shortcut = key("s", 1, modifiers: [.control, .command])
-        await settle()
-        record("Sidebar keyboard shortcut \(shortcut) preference \(c.presentation.sidebarExpanded)")
-        precondition(shortcut && !c.presentation.sidebarExpanded)
-        await capture(w, "collapsed")
+        if interactive {
+            if !w.isKeyWindow {
+                NSApp.activate()
+                w.makeKeyAndOrderFront(nil)
+                await settle()
+            }
+            let shortcut = key("s", 1, modifiers: [.control, .command])
+            await settle()
+            record("Sidebar keyboard shortcut \(shortcut) preference \(c.presentation.sidebarExpanded)")
+            check(shortcut && !c.presentation.sidebarExpanded)
+            await capture(w, "collapsed")
         #if NEXT
-        precondition(views(RailActionButton.self, in: c.workspaceRoot).isEmpty)
-        let hiddenFrame = toggle.convert(toggle.bounds, to: nil)
-        precondition(firstFrame == hiddenFrame)
-        move(6)
-        await settle(30)
-        move(350)
-        await settle(200)
-        precondition(!c.presentation.sidebarPeeking)
-        await peek()
-        await capture(w, "peek", wait: 100)
-        checkAdd(w)
-        move(78)
-        mouse(w, .leftMouseDown, x: 78, top: 143)
-        mouse(w, .leftMouseUp, x: 78, top: 143)
-        await settle()
-        record("Clicked Threads → \(store.selection), peek \(c.presentation.sidebarPeeking)")
-        precondition(store.selection == .threads && !c.presentation.sidebarPeeking && !c.presentation.sidebarExpanded)
-        await capture(w, "project-hidden")
-        await peek()
-        let hit = w.contentView!.hitTest(w.contentView!.superview!.convert(.init(x: firstFrame.midX, y: firstFrame.midY), from: nil))
-        precondition(hit === toggle)
-        toggle.performClick(nil)
-        move(360)
-        await settle(350)
-        precondition(c.presentation.sidebarExpanded && !c.presentation.sidebarPeeking)
-        precondition(toggle.convert(toggle.bounds, to: nil) == firstFrame)
-        store.selection = .tasks
-        for width in [540, 701, 702, 703, 900, 1280] {
-            resize(w, CGFloat(width), width == 540 ? 440 : 720)
-            await settle(130)
-            let add = views(RailActionButton.self, in: c.workspaceRoot).first!
-            precondition(add.convert(add.bounds, to: nil).width == 172)
-            let title = toggle.convert(toggle.bounds, to: nil)
+            check(views(RailActionButton.self, in: c.workspaceRoot).isEmpty)
+            let hiddenFrame = toggle.convert(toggle.bounds, to: nil)
+            check(firstFrame == hiddenFrame)
+            move(6)
+            await settle(30)
+            move(350)
+            await settle(200)
+            check(!c.presentation.sidebarPeeking)
+            await peek()
+            await capture(w, "peek", wait: 100)
+            checkAdd(w)
+            move(78)
+            mouse(w, .leftMouseDown, x: 78, top: 143)
+            mouse(w, .leftMouseUp, x: 78, top: 143)
+            await settle()
+            record("Clicked Threads → \(store.selection), peek \(c.presentation.sidebarPeeking)")
+            check(store.selection == .threads && !c.presentation.sidebarPeeking && !c.presentation.sidebarExpanded)
+            await capture(w, "project-hidden")
+            await peek()
+            let hit = w.contentView!.hitTest(w.contentView!.superview!.convert(.init(x: firstFrame.midX, y: firstFrame.midY), from: nil))
+            check(hit === toggle)
             toggle.performClick(nil)
-            await settle(130)
-            precondition(toggle.convert(toggle.bounds, to: nil) == title && !c.presentation.sidebarExpanded)
-            precondition(views(RailActionButton.self, in: c.workspaceRoot).isEmpty)
+            move(360)
+            await settle(350)
+            check(c.presentation.sidebarExpanded && !c.presentation.sidebarPeeking)
+            check(toggle.convert(toggle.bounds, to: nil) == firstFrame)
+            store.selection = .tasks
+            for width in [540, 701, 702, 703, 900, 1280] {
+                resize(w, CGFloat(width), width == 540 ? 440 : 720)
+                await settle(130)
+                let add = views(RailActionButton.self, in: c.workspaceRoot).first!
+                check(add.convert(add.bounds, to: nil).width == 172)
+                let title = toggle.convert(toggle.bounds, to: nil)
+                toggle.performClick(nil)
+                await settle(130)
+                check(toggle.convert(toggle.bounds, to: nil) == title && !c.presentation.sidebarExpanded)
+                check(views(RailActionButton.self, in: c.workspaceRoot).isEmpty)
+                toggle.performClick(nil)
+                await settle(130)
+                check(c.presentation.sidebarExpanded)
+                record("\(width) pt → 192 / 0 / 192, toggle centre unchanged")
+            }
+            resize(w, 900, 720)
             toggle.performClick(nil)
-            await settle(130)
-            precondition(c.presentation.sidebarExpanded)
-            record("\(width) pt → 192 / 0 / 192, toggle centre unchanged")
-        }
-        resize(w, 900, 720)
-        toggle.performClick(nil)
-        await peek()
-        escape()
-        move(6)
-        await settle(230)
-        precondition(!c.presentation.sidebarPeeking)
-        await peek()
-        move(600)
-        await settle(350)
-        precondition(!c.presentation.sidebarPeeking)
-        record("Fast pass, Escape, re-entry lock and delayed leave passed")
+            await peek()
+            escape()
+            move(6)
+            await settle(230)
+            check(!c.presentation.sidebarPeeking)
+            await peek()
+            move(600)
+            await settle(350)
+            check(!c.presentation.sidebarPeeking)
+            record("Fast pass, Escape, re-entry lock and delayed leave passed")
         #endif
+        } else {
+            c.presentation.sidebarExpanded = false
+            await capture(w, "collapsed")
+        }
         c.presentation.sidebarExpanded = true
         resize(w, 1280, 850)
         await capture(w, "tasks-wide")
@@ -285,9 +331,67 @@ import SwiftUI
         await capture(w, "today-wide")
         resize(w, 540, 440)
         await capture(w, "today-small")
-        precondition(c.presentation.sidebarExpanded)
+        check(c.presentation.sidebarExpanded)
         resize(w, 900, 720)
         await capture(w, "today")
+        #if NEXT
+        Measurements.measure("window resize+display", record, count: 16) { n in
+            w.setFrame(NSRect(origin: w.frame.origin, size: NSSize(width: 895 + (n % 2) * 5, height: 720)), display: true)
+            w.contentView?.layoutSubtreeIfNeeded()
+            w.displayIfNeeded()
+        }
+        resize(w, 900, 720)
+        store.selectedDay = store.today.adding(2)
+        await capture(w, "no-tasks")
+        store.selectedDay = store.today.adding(1)
+        await settle()
+        let entry = views(NSTextField.self, in: c.workspaceRoot).first { $0.placeholderString == "Add to this day" }
+        let plusButton = views(RailActionButton.self, in: c.workspaceRoot).first!
+        check(w.title == "SidePad — Tomorrow")
+        let originalTasks = store.tasks
+        let originalSites = store.websites
+        for task in [true, false] {
+            if let entry { w.makeFirstResponder(entry) }
+            await settle(120)
+            let before = w.firstResponder
+            if task { plusButton.addTask?() } else { plusButton.addWebsite?() }
+            await settle(420)
+            guard let sheet = w.attachedSheet else { record("Missing creation sheet"); exit(1) }
+            do {
+                await capture(sheet, task ? "add-task" : "add-website")
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+                    characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+                if interactive { NSApp.sendEvent(event) } else { _ = sheet.performKeyEquivalent(with: event) }
+                await settle(500)
+                record("Tomorrow: \(w.title), task=\(task), entry=\(entry != nil), restored=\(w.firstResponder === before), closed=\(w.attachedSheet == nil)")
+                record("Restored original task field: \(entry?.currentEditor() === w.firstResponder)")
+                check(w.attachedSheet == nil)
+                if interactive { check(w.firstResponder === before && entry?.currentEditor() === before) }
+                check(store.tasks == originalTasks && store.websites == originalSites)
+            }
+        }
+        plusButton.addTask?()
+        await settle(450)
+        let creationSheet = w.attachedSheet!
+        if !(creationSheet.firstResponder is NSTextView),
+           let field = views(NSTextField.self, in: creationSheet.contentView!).first(where: { $0.isEditable }) {
+            creationSheet.makeFirstResponder(field)
+        }
+        guard let titleEditor = creationSheet.firstResponder as? NSTextView else { record("Missing field editor"); exit(1) }
+        titleEditor.insertText("Next tide", replacementRange: titleEditor.selectedRange())
+        await settle(100)
+        let submitEvent = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: creationSheet.windowNumber, context: nil,
+            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+        if interactive { NSApp.sendEvent(submitEvent) } else { _ = creationSheet.performKeyEquivalent(with: submitEvent) }
+        await settle(550)
+        record("Return in sheet: added \(store.tasks.count - originalTasks.count), day=\(store.tasks.last?.scheduled?.id ?? "missing")")
+        check(w.attachedSheet == nil && store.tasks.count == originalTasks.count + 1 &&
+                     store.tasks.last?.scheduled == store.today.adding(1))
+        store.deleteTask(store.tasks.last!.id)
+        store.selectedDay = nil
+        #endif
         store.selection = .threads
         await capture(w, "threads")
         c.threadsViewState.open(project.id, coordinator: c.threadsCoordinator)
@@ -313,41 +417,42 @@ import SwiftUI
             (try! await session.evaluateJavaScript(code)) as? String ?? ""
         }
         record("Website \(webFrame())")
-        precondition(webFrame().maxY == w.frame.height && webFrame().width == 708)
+        check(webFrame().maxY == w.frame.height && webFrame().width == 708)
         mouse(w, .leftMouseDown, x: 240, top: 14)
         mouse(w, .leftMouseUp, x: 240, top: 14)
         await settle(200)
         let link = await javascript("document.querySelector('a').textContent")
         record("Website first-row link: \(link)")
-        precondition(link.contains("Coast"))
+        check(link.contains("Coast"))
         _ = await javascript("window.uniquePage='one';note.focus();note.value='Keep 编辑';note.setSelectionRange(1,4);scrollTo(0,80);''")
         toggle.performClick(nil)
         await settle()
         let hiddenWeb = webFrame()
-        precondition(hiddenWeb.width == 900 && hiddenWeb.maxY == w.frame.height - c.presentation.titleInset)
+        check(hiddenWeb.width == 900 && hiddenWeb.maxY == w.frame.height - c.presentation.titleInset)
         await capture(w, "website-hidden")
+        if interactive {
         let webScroll = await javascript("String(scrollY)")
         await peek()
         await capture(w, "website-peek", wait: 40)
         let afterScroll = await javascript("String(scrollY)")
-        precondition(webScroll == afterScroll && webFrame() == hiddenWeb)
+        check(webScroll == afterScroll && webFrame() == hiddenWeb)
         let activeSite = views(WebsiteIconView.self, in: c.workspaceRoot).first { $0.isAccessibilitySelected() }!
         activeSite.performClick(nil)
         await settle(380)
         move(360)
         await settle(380)
         record("Website controls held the overlay: \(c.presentation.sidebarPeeking), menu \(c.isActionMenuPresented)")
-        precondition(c.presentation.sidebarPeeking && c.isActionMenuPresented)
+        check(c.presentation.sidebarPeeking && c.isActionMenuPresented)
         NSApp.keyWindow?.cancelOperation(nil)
         await settle()
-        precondition(!c.isActionMenuPresented)
+        check(!c.isActionMenuPresented)
         move(360)
         await settle(370)
-        precondition(!c.presentation.sidebarPeeking)
-        precondition(key("w", 13, modifiers: [.control, .command]))
+        check(!c.presentation.sidebarPeeking)
+        check(key("w", 13, modifiers: [.control, .command]))
         await settle()
         record("Keyboard website controls \(c.isActionMenuPresented)")
-        precondition(c.isActionMenuPresented)
+        check(c.isActionMenuPresented)
         NSApp.keyWindow?.cancelOperation(nil)
         await settle()
         if c.isActionMenuPresented {
@@ -355,13 +460,14 @@ import SwiftUI
             mouse(w, .leftMouseUp, x: 780, top: 250)
             await settle()
         }
-        precondition(!c.isActionMenuPresented)
+        check(!c.isActionMenuPresented)
+        }
         toggle.performClick(nil)
         await settle()
         _ = await javascript("scrollTo(0,0);''")
         c.switchMode(to: .edge, animated: false)
         await capture(c.panel, "website-edge")
-        precondition(webFrame().maxY == c.panel.frame.height)
+        check(webFrame().maxY == c.panel.frame.height)
         let grip = views(RegionView.self, in: c.workspaceRoot).first { $0.kind == .move && $0.bounds.height == RailMetrics.gripHeight }!
         let gripOrigin = grip.convert(grip.bounds, to: nil)
         let gripPoint = NSPoint(x: gripOrigin.midX, y: gripOrigin.midY)
@@ -374,36 +480,37 @@ import SwiftUI
         grip.mouseDown(with: dragEvent(.leftMouseDown, dx: 0))
         grip.mouseDragged(with: dragEvent(.leftMouseDragged, dx: side == .right ? -160 : 160))
         grip.mouseUp(with: dragEvent(.leftMouseUp, dx: 0))
-        precondition(c.isFloating && c.webContent.webView === session)
+        check(c.isFloating && c.webContent.webView === session)
         await capture(c.panel, "website-floating")
         c.dock(to: side, animated: false)
-        precondition(!c.isFloating && c.webContent.webView === session)
+        check(!c.isFloating && c.webContent.webView === session)
         record("Web panel detached via grip, docked on the same edge and kept the same session")
         c.switchMode(to: .window, animated: false)
         await settle()
         let input = await javascript("window.uniquePage+' / '+note.value")
         record("Web body and scroll preserved, one page across modes: \(input)")
-        precondition(input == "one / Keep 编辑" && c.webContent.webView === session)
+        check(input == "one / Keep 编辑" && c.webContent.webView === session)
         #endif
         settings()
         await settle()
         Localization.shared.choice = .simplifiedChinese
         await settle()
-        precondition(c.webContent.webView === session && session.isHidden)
+        check(c.webContent.webView === session && session.isHidden)
         c.settings.dismiss()
         await capture(w, "website-zh")
-        precondition(c.webContent.webView === session && !session.isHidden)
+        check(c.webContent.webView === session && !session.isHidden)
         #if NEXT
         let returnedInput = await javascript("window.uniquePage+' / '+note.value")
-        precondition(returnedInput == "one / Keep 编辑")
+        check(returnedInput == "one / Keep 编辑")
         let request = session.loadHTMLString("Offline retry fixture", baseURL: nil)!
         c.webContent.webView(session, didStartProvisionalNavigation: request)
         c.webContent.webView(session, didFail: request, withError: URLError(.notConnectedToInternet))
-        precondition(c.webContent.loadError != nil)
+        check(c.webContent.loadError != nil)
         c.webContent.retry(site)
         await settle()
         let retried = await javascript("document.querySelector('a').textContent")
-        precondition(c.webContent.loadError == nil && retried == "Field Atlas")
+        check(c.webContent.loadError == nil && retried == "Field Atlas")
+        await Measurements.roundTrip(c, site, record)
         record("Settings and language preserved web input. Injected offline failure retried in the same WKWebView.")
         #endif
         Localization.shared.choice = .english
@@ -412,43 +519,77 @@ import SwiftUI
         store.selection = .today
         await settle()
         let notebook = views(MarkdownTextView.self, in: c.workspaceRoot).first!
-        precondition(w.makeFirstResponder(notebook))
+        check(w.makeFirstResponder(notebook))
         let selection = (notebook.string as NSString).range(of: "今天的计划")
         notebook.setSelectedRange(selection)
         let undo = notebook.undoManager
         #if NEXT
+        if interactive {
+        for task in [true, false] {
+            let plus = views(RailActionButton.self, in: c.workspaceRoot).first!
+            let initialOffset = notebook.enclosingScrollView!.contentView.bounds.origin
+            if task { plus.addTask?() } else { plus.addWebsite?() }
+            await settle(450)
+            let sheet = w.attachedSheet!
+            NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber, context: nil,
+                characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+            await settle(550)
+            record("Notebook sheet task=\(task), returned=\(w.firstResponder === notebook), selection=\(notebook.selectedRange())")
+            check(w.firstResponder === notebook && notebook.selectedRange() == selection &&
+                         notebook.undoManager === undo && notebook.enclosingScrollView!.contentView.bounds.origin == initialOffset)
+        }
+        }
         toggle.performClick(nil)
         await settle()
         resize(w, 800, 720)
         await settle()
         toggle.performClick(nil)
         await settle()
-        precondition(w.firstResponder === notebook && notebook.selectedRange() == selection && notebook.undoManager === undo)
+        check(w.firstResponder === notebook && notebook.selectedRange() == selection && notebook.undoManager === undo)
         toggle.performClick(nil)
         resize(w, 900, 720)
         await settle()
         record("At 800 pt, changing between single and two columns kept the focused editor and its selection")
+        if interactive {
         let editorFrame = notebook.frame
         let offset = notebook.enclosingScrollView!.contentView.bounds.origin
         await peek()
-        precondition(notebook.frame == editorFrame && notebook.enclosingScrollView!.contentView.bounds.origin == offset)
-        precondition(w.firstResponder === notebook && notebook.selectedRange() == selection)
+        check(notebook.frame == editorFrame && notebook.enclosingScrollView!.contentView.bounds.origin == offset)
+        check(w.firstResponder === notebook && notebook.selectedRange() == selection)
         escape()
-        precondition(!c.presentation.sidebarPeeking)
+        check(!c.presentation.sidebarPeeking)
         await peek()
         mouse(w, .leftMouseDown, x: 497, top: 265)
         mouse(w, .leftMouseUp, x: 497, top: 265)
         await settle()
-        precondition(!c.presentation.sidebarPeeking)
+        check(!c.presentation.sidebarPeeking)
         toggle.performClick(nil)
         await settle()
-        precondition(w.firstResponder === notebook && notebook.selectedRange() == selection && notebook.undoManager === undo)
+        check(w.firstResponder === notebook && notebook.selectedRange() == selection && notebook.undoManager === undo)
         record("Notebook focus, frame, scroll, selection and undo retained during hover")
+        } else { toggle.performClick(nil) }
         #endif
-        let menuKey = key(",", 43, modifiers: .command)
+        #if NEXT
+        let longText = String(repeating: sample + "\n\n", count: 80)
+        doc.edit(longText)
+        await settle(420)
+        check(notebook.string == longText)
+        notebook.setSelectedRange(NSRange(location: 0, length: 0))
+        Measurements.measure("long note insert+layout", record, count: 16) { _ in
+            notebook.insertText("a", replacementRange: notebook.selectedRange())
+            w.contentView?.layoutSubtreeIfNeeded()
+            w.displayIfNeeded()
+        }
+        doc.edit(sample)
+        await settle(400)
+        notebook.setSelectedRange(selection)
+        #endif
+        let menuKey = interactive ? key(",", 43, modifiers: .command) : false
+        if !interactive { settings() }
         await settle()
         record("Settings menu key \(menuKey) inline \(c.settings.host?.window === w)")
-        precondition(menuKey && c.settings.host?.window === w)
+        check((!interactive || menuKey) && c.settings.host?.window === w)
         await capture(w, "settings-inline")
         #if NEXT
         store.autoHide = true
@@ -469,7 +610,7 @@ import SwiftUI
             NSApp.sendEvent(right)
             await settle(250)
             record("\(name) segmented control focus \(focus), right arrow selected \(choices.selectedSegment), navigation \(c.settings.navigation.page)")
-            precondition(focus && choices.selectedSegment == 1 && c.settings.navigation.page == .notion)
+            check(focus && choices.selectedSegment == 1 && c.settings.navigation.page == .notion)
             await capture(w, name + "-keyboard", wait: 20)
             w.makeFirstResponder(nil)
             func pointer(_ type: NSEvent.EventType, _ position: CGFloat) {
@@ -483,21 +624,21 @@ import SwiftUI
             await capture(w, name + "-start", wait: 270)
             pointer(.mouseMoved, 0.625)
             await settle(120)
-            precondition(c.settings.navigation.page == .general)
+            check(c.settings.navigation.page == .general)
             pointer(.leftMouseDown, 0.625)
             pointer(.leftMouseUp, 0.625)
             await capture(w, name + "-click", wait: 240)
-            precondition(c.settings.navigation.page == .ai)
+            check(c.settings.navigation.page == .ai)
             pointer(.leftMouseDown, 0.625)
             pointer(.leftMouseDragged, 0.49)
             pointer(.leftMouseDragged, 0.16)
             pointer(.leftMouseUp, 0.16)
             await settle(260)
             #if NEXT
-            precondition(c.settings.navigation.page == .ai)
+            check(c.settings.navigation.page == .ai)
             record("\(name) hover and cross-item drag kept the selected category")
             #else
-            precondition(c.settings.navigation.page == .general)
+            check(c.settings.navigation.page == .general)
             record("\(name) original slider selected General on release")
             #endif
             let changes: [SettingsNavigation.Page] = [.notion, .attachments, .general, .ai, .attachments, .notion]
@@ -508,13 +649,13 @@ import SwiftUI
                 await settle(26)
             }
             await capture(w, name + "-rapid", wait: 280)
-            precondition(c.settings.navigation.page == .notion && c.settings.host === host)
-            precondition(choices.selectedSegment == 1)
+            check(c.settings.navigation.page == .notion && c.settings.host === host)
+            check(choices.selectedSegment == 1)
             record("\(name) six rapid changes, final Notion, same host")
             c.settings.navigation.page = .general
             await settle()
         }
-        await sequence("categories")
+        if interactive { await sequence("categories") }
         resize(w, 1280, 850)
         await capture(w, "settings-inline-wide")
         resize(w, 540, 440)
@@ -529,7 +670,7 @@ import SwiftUI
         #endif
         Localization.shared.choice = .simplifiedChinese
         await capture(w, "settings-inline-zh-small")
-        precondition(NSApp.mainMenu?.items.first?.submenu?.items.contains { $0.title == "设置…" } == true)
+        check(NSApp.mainMenu?.items.first?.submenu?.items.contains { $0.title == "设置…" } == true)
         resize(w, 900, 720)
         NSApp.appearance = NSAppearance(named: .darkAqua)
         await capture(w, "settings-inline-zh-dark")
@@ -541,24 +682,25 @@ import SwiftUI
         #endif
         NSApp.appearance = NSAppearance(named: .accessibilityHighContrastDarkAqua)
         await settle()
-        await sequence("categories-zh")
+        if interactive { await sequence("categories-zh") }
         ProbeOptions.shared.reduced = true
         await settle()
-        await sequence("categories-reduced-zh")
+        if interactive { await sequence("categories-reduced-zh") }
         ProbeOptions.shared.reduced = false
         NSApp.appearance = NSAppearance(named: .darkAqua)
         settings("showAISettings")
         await capture(w, "settings-ai-zh")
         settings("showNotionSettings")
         await settle()
-        precondition(c.settings.navigation.page == .notion)
+        check(c.settings.navigation.page == .notion)
         c.settings.navigation.page = .general
-        let backKey = key("[", 33, modifiers: .command)
+        let backKey = interactive ? key("[", 33, modifiers: .command) : false
+        if !interactive { c.settings.dismiss() }
         await settle()
         record("Back shortcut \(backKey), settings still up \(c.settings.isOpen)")
-        precondition(backKey && !c.settings.isOpen)
-        precondition(notebook.window === w && w.firstResponder === notebook && notebook.selectedRange() == selection)
-        precondition(notebook.string == sample && notebook.undoManager === undo)
+        check((!interactive || backKey) && !c.settings.isOpen)
+        check(notebook.window === w && w.firstResponder === notebook && notebook.selectedRange() == selection)
+        check(notebook.string == sample && notebook.undoManager === undo)
         record("Language change and Settings preserved notebook, selection, undo manager and focus")
         await capture(w, "today-zh-dark")
         store.selection = .tasks
@@ -580,6 +722,7 @@ import SwiftUI
         Localization.shared.choice = .english
         NSApp.appearance = NSAppearance(named: .aqua)
         await settle()
+        if interactive {
         let originalHost = c.workspaceRoot.subviews.first
         w.toggleFullScreen(nil)
         for _ in 0..<80 {
@@ -588,11 +731,11 @@ import SwiftUI
         }
         if w.styleMask.contains(.fullScreen) && !c.workspaceWindow.changingFullScreen {
             #if NEXT
-            precondition(key("s", 1, modifiers: [.control, .command]))
+            check(key("s", 1, modifiers: [.control, .command]))
             await settle(250)
-            precondition(!c.presentation.sidebarExpanded && !toggle.isHiddenOrHasHiddenAncestor)
+            check(!c.presentation.sidebarExpanded && !toggle.isHiddenOrHasHiddenAncestor)
             toggle.performClick(nil)
-            precondition(c.presentation.sidebarExpanded)
+            check(c.presentation.sidebarExpanded)
             record("Full screen keyboard and window toggle passed")
             #endif
             c.switchMode(to: .edge, animated: false)
@@ -600,10 +743,11 @@ import SwiftUI
                 await settle(100)
                 if c.presentation.mode == .edge && c.panel.isVisible { break }
             }
-            precondition(c.presentation.mode == .edge && !w.isVisible && !w.styleMask.contains(.fullScreen))
-            precondition(c.workspaceRoot.subviews.first === originalHost)
+            check(c.presentation.mode == .edge && !w.isVisible && !w.styleMask.contains(.fullScreen))
+            check(c.workspaceRoot.subviews.first === originalHost)
             record("Native full screen entered. Edge transfer completed on exit, same workspace host")
         } else { record("Native full screen entry unavailable") }
+        }
         c.switchMode(to: .edge, animated: false)
         store.todayWidth = 400
         c.dock(to: .right, animated: false)
@@ -641,27 +785,27 @@ import SwiftUI
                 let rect = add.convert(add.bounds, to: nil)
                 let expected = RailMetrics.width(width) / 2
                 record("Add frame \(rect)")
-                precondition(abs(rect.midX - (side == .right ? expected : 420 - expected)) < 1)
-                precondition(rect.minY >= 38 && rect.maxY <= 80)
-                precondition(add.leadingRail == (side == .right))
-                if width == .standard { checkAdd(c.panel) }
+                check(abs(rect.midX - (side == .right ? expected : 420 - expected)) < 1)
+                check(rect.minY >= 38 && rect.maxY <= 80)
+                check(add.leadingRail == (side == .right))
+                if interactive && width == .standard { checkAdd(c.panel) }
             }
         }
         for i in 0..<14 {
-            precondition(store.addWebsite(name: "Map \(i)", urlText: "https://map\(i).example.org/") == nil)
+            check(store.addWebsite(name: "Map \(i)", urlText: "https://map\(i).example.org/") == nil)
         }
         store.selection = .tasks
         await settle()
         let add = views(RailActionButton.self, in: c.workspaceRoot).first!
         let railSites = views(WebsiteIconView.self, in: c.workspaceRoot)
-        precondition(railSites.count >= 16 && add.convert(add.bounds, to: nil).minY == 41)
+        check(railSites.count >= 16 && add.convert(add.bounds, to: nil).minY == 41)
         guard let scroll = railSites.first?.enclosingScrollView, let document = scroll.documentView else {
             fatalError("Site rail is missing its scroll area")
         }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: document.frame.height - scroll.contentView.bounds.height))
         scroll.reflectScrolledClipView(scroll.contentView)
         await capture(c.panel, "rail-many")
-        precondition(scroll.contentView.bounds.minY > 0 && add.convert(add.bounds, to: nil).minY == 41)
+        check(scroll.contentView.bounds.minY > 0 && add.convert(add.bounds, to: nil).minY == 41)
         record("Scrolled \(railSites.count) website icons, Add remained at y=41")
         for item in store.websites where item.id != site.id { store.deleteWebsite(item.id) }
         store.tasksSize = .init(width: 420, height: 700)
@@ -671,7 +815,7 @@ import SwiftUI
         c.floatWindow(animated: false)
         await capture(c.panel, "floating")
         #if NEXT
-        checkAdd(c.panel)
+        if interactive { checkAdd(c.panel) }
         #endif
         NSApp.appearance = NSAppearance(named: .aqua)
         settings()
@@ -681,7 +825,7 @@ import SwiftUI
         await capture(panelSettings, "settings")
         resize(panelSettings, 480, 400)
         await capture(panelSettings, "settings-small")
-        precondition(panelSettings.frame.size == NSSize(width: 480, height: 400))
+        check(panelSettings.frame.size == NSSize(width: 480, height: 400))
         Localization.shared.choice = .simplifiedChinese
         NSApp.appearance = NSAppearance(named: .darkAqua)
         await capture(panelSettings, "settings-small-zh")
@@ -691,12 +835,12 @@ import SwiftUI
         settings("showAISettings")
         c.switchMode(to: .window, animated: false)
         await settle()
-        precondition(c.settings.host === host && host.window === w && !panelSettings.isVisible)
-        precondition(c.settings.navigation.page == .ai)
+        check(c.settings.host === host && host.window === w && !panelSettings.isVisible)
+        check(c.settings.navigation.page == .ai)
         c.settings.dismiss()
         c.presentation.sidebarExpanded = false
         record("Settings transferred with same host and category")
-        precondition(store.documents.settings.grants.isEmpty && store.documents.jobs.isEmpty)
+        check(store.documents.settings.grants.isEmpty && store.documents.jobs.isEmpty)
         record("No grants or jobs")
         c.presentation.launch = .window
         NSApp.terminate(nil)

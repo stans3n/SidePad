@@ -136,6 +136,10 @@ final class PanelController: NSObject, NSWindowDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateTitles() }
             .store(in: &subscriptions)
+        Publishers.CombineLatest(self.store.$today, self.store.$selectedDay)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateTitles() }
+            .store(in: &subscriptions)
         updateTitles()
         let host = FirstMouseHostingView(rootView: WorkspaceView(presentation: presentation, settingsPresenter: settings,
             store: self.store, webContent: webContent,
@@ -302,7 +306,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     func updateTitles() {
         let name: String
         switch store.selection {
-        case .today: name = tr("Today")
+        case .today: name = store.displayedDay.relativeTitle(today: store.today) ?? tr("Daily plan")
         case .tasks: name = tr("Tasks")
         case .threads: name = tr("Threads")
         case .web: name = store.activeWebsiteTitle

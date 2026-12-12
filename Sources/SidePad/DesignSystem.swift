@@ -176,6 +176,7 @@ struct SettingsValueMenu<Value: Hashable>: View {
     @Binding var selection: Value
     let choices: [(Value, String)]
     var language = false
+    var extra: (String, () -> Void)? = nil
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
 
@@ -186,6 +187,10 @@ struct SettingsValueMenu<Value: Hashable>: View {
                 Toggle(isOn: Binding(get: { selection == option.0 }, set: { _ in
                     if selection != option.0 { selection = option.0 }
                 })) { Text(verbatim: option.1) }
+            }
+            if let extra {
+                Divider()
+                Button(extra.0, action: extra.1)
             }
         } label: {
             HStack(spacing: 7) {

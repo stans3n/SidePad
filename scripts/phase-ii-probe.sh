@@ -23,6 +23,7 @@ for label in $variants; do
         cp -R Package.swift Sources Tests scripts Info.plist "$dir"
     fi
     cp scripts/probes/WorkspaceProbe.swift "$dir/Sources/SidePad/"
+    if [ "$label" = after ]; then cp scripts/probes/Measurements.swift "$dir/Sources/SidePad/"; fi
     cd "$dir"
     python3 - "$label" <<'PYTHON'
 import pathlib,sys
@@ -32,6 +33,11 @@ def patch(name,before,after):
     assert before in s, (name,before)
     p.write_text(s.replace(before,after,1))
 old = sys.argv[1] == 'before'
+if not old:
+    patch("Sources/SidePad/WorkspaceStore.swift", "let data = try JSONEncoder().encode(snapshot)",
+          "Measurements.encoded += 1\n            let data = try JSONEncoder().encode(snapshot)")
+    patch("Sources/SidePad/WebContent.swift", "func load(_ url: URL) {",
+          "func load(_ url: URL) { Measurements.loads += 1")
 name = 'Side Pad' if old else 'SidePad'
 patch('Sources/SidePad/SidePadApp.swift','NSLog("'+name+' started")','Task { await WorkspaceProbe.run(controller) }')
 patch('Sources/SidePad/AI/AISettingsStore.swift','func refreshCredentialStatus() {','func refreshCredentialStatus() { if Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") != nil { return }')

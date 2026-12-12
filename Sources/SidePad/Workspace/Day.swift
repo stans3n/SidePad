@@ -81,3 +81,64 @@ extension TaskItem {
         if target != nil { filed = nil }
     }
 }
+
+extension PlanDay {
+    func relativeTitle(today: PlanDay) -> String? {
+        if self == today { return tr("Today") }
+        if self == today.adding(1) { return tr("Tomorrow") }
+        if self == today.adding(-1) { return tr("Yesterday") }
+        return nil
+    }
+
+    func destinationLabel(today: PlanDay) -> String {
+        let crossYear = id.prefix(4) != today.id.prefix(4)
+        let format = Date.FormatStyle(locale: Localization.shared.locale, calendar: Calendar(identifier: .gregorian))
+            .month(.abbreviated).day()
+        let value = localNoon.formatted(crossYear ? format.year() : format)
+        return relativeTitle(today: today).map { $0 + " · " + value } ?? value
+    }
+}
+
+enum CaptureDestination: Hashable {
+    case day(PlanDay), inbox
+    var date: PlanDay? {
+        if case let .day(day) = self { return day }
+        return nil
+    }
+    func label(today: PlanDay) -> String { date?.destinationLabel(today: today) ?? tr("Inbox") }
+
+    func options(initial: PlanDay, today: PlanDay) -> [(Self, String)] {
+        var seen = Set<Self>()
+        return [Self.day(initial), .day(today), self, .inbox].filter { seen.insert($0).inserted }
+            .map { ($0, $0.label(today: today)) }
+    }
+}
+
+/// Count actions before applying visibility. Non-action captures remain readable.
+struct TaskScope {
+    let records: [TaskItem]
+    let remaining: Int
+    let completed: Int
+    var total: Int { remaining + completed }
+    var status: String? {
+        guard total > 0 else { return nil }
+        return remaining == 0 ? tr("All done") : tr("{0} remaining", remaining)
+    }
+
+    init(_ all: [TaskItem], on day: PlanDay? = nil) {
+        records = day.map { target in all.filter { $0.scheduled == target } } ?? all
+        var open = 0, done = 0
+        for item in records where item.isAction {
+            if item.isCompleted { done += 1 } else { open += 1 }
+        }
+        remaining = open
+        completed = done
+    }
+
+    func visible(showCompleted: Bool) -> [TaskItem] {
+        records.filter { showCompleted || !$0.isAction || !$0.isCompleted }.sorted {
+            if $0.isCompleted != $1.isCompleted { return !$0.isCompleted }
+            return $0.sortOrder < $1.sortOrder
+        }
+    }
+}
