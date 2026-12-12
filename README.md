@@ -73,31 +73,6 @@ In the regular window, Settings opens over your current page. Docked and floatin
 - **AI Capture.** Press **⌘Return** in the focused capture field to request a proposal. Online providers receive the submitted text, selected attachment information and date context. SidePad withholds the saved project and task lists. Review each proposal before applying it. [Data handling](docs/phase-ii/security.md)
 - **Websites.** Saved sites use the app's standard WebKit data store. The two-view limit concerns live pages. SidePad does not copy form contents into the workspace snapshot.
 
-## Verification
-
-The 0.8.1 run on macOS 26.7.3 recorded **275 passing tests across 30 suites** and **2 skipped live provider checks**. Native probes exercised windows, panels, keyboard input, offline websites and restart recovery using isolated data.
-
-Switching pages, dragging the hide-delay slider and resizing the panel triggered **zero full task snapshot encodes** at 100, 1,000 and 5,000 tasks. The table shows median times from the second Release run with 5,000 synthetic tasks, six open tasks on today's plan and the completed group collapsed.
-
-| Operation | 0.8.0 | 0.8.1 |
-| --- | ---: | ---: |
-| Switch between Today and Tasks in quick succession | 189.92 ms | 91.49 ms |
-| Drag the hide-delay slider through six positions | 530.53 ms | 19.39 ms |
-| Resize a docked panel by 12 pt | 259.77 ms | 19.68 ms |
-
-Each row covers 12 actions per version, including synchronous layout and display work. Rapid page switches in smaller libraries showed mixed results across the two runs. Keeping a second website alive added about 36.5 MiB of WebContent memory in the offline sample.
-
-[Performance and methodology](docs/acceptance-0.8.1/performance.md) · [Test log](docs/acceptance-0.8.1/checks/tests.txt) · [Native checks and remaining risks](docs/acceptance-0.8.1/README.md) · [Package checks](docs/acceptance-0.8.1/checks/package.txt)
-
-Run the Swift Testing suite and native Release checks in a logged-in macOS session. Keep the demo window in front during the UI probe.
-
-```sh
-sh scripts/test.sh
-SIDEPAD_PROBE_CONFIGURATION=release sh scripts/phase-ii-probe.sh after
-```
-
-The default suite uses service fixtures. Physical input method candidate selection, VoiceOver speech, multiple displays, live Notion round trips and signed-in sites still need separate verification.
-
 ## Development
 
 Swift Package Manager builds the app in Swift 5 language mode. A single SwiftUI workspace moves between an AppKit window and panel. The Markdown editor uses NSTextView. To regenerate the [icon assets](Brand/), run `swift scripts/render-brand.swift`.
