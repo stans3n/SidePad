@@ -7,6 +7,7 @@ struct AttachmentSettingsView: View {
     @State private var usingCustomDays = false
     @State private var localError: String?
     @State private var confirmingCleanup = false
+    @State private var compact = false
     private let presets = [1, 3, 7, 14, 30]
 
     var body: some View {
@@ -19,7 +20,8 @@ struct AttachmentSettingsView: View {
                 Text(store.storagePath)
                     .font(PadStyle.secondary).foregroundStyle(.secondary).textSelection(.enabled)
                     .lineLimit(3)
-                HStack {
+                let layout = compact ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
                     Button(tr("Choose Folder…")) { chooseFolder() }
                     Button(tr("Reset to Default")) { perform { try store.resetStorageLocation() } }
                     Button(tr("Open in Finder")) { store.openStorageFolder() }
@@ -28,17 +30,16 @@ struct AttachmentSettingsView: View {
                 Text(tr("New imports use this location. Existing copies remain registered in their original managed folders until expiry. Originals and Linked Resources are never removed."))
                     .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
-            Picker(tr("Remove copies"), selection: Binding(
+            .onGeometryChange(for: Bool.self) { $0.size.width < 390 } action: { compact = $0 }
+            SettingsMenuRow(title: tr("Remove copies"), selection: Binding(
                 get: { usingCustomDays ? -1 : store.retentionDays ?? 0 },
                 set: { value in
                     usingCustomDays = value == -1
                     if value != -1 { perform { try store.setRetentionDays(value == 0 ? nil : value) } }
                 }
-            )) {
-                Text(tr("Never")).tag(0)
-                ForEach(presets, id: \.self) { day in Text(tr("After {0} day{1}", day, day == 1 ? "" : "s")).tag(day) }
-                Text(tr("Custom…")).tag(-1)
-            }
+            ), choices: [(0, tr("Never"))] + presets.map { day in
+                (day, tr("After {0} day{1}", day, day == 1 ? "" : "s"))
+            } + [(-1, tr("Custom…"))])
             if usingCustomDays {
                 HStack {
                     TextField(tr("Days (1–365)"), text: $customDays)

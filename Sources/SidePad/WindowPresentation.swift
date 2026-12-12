@@ -90,11 +90,8 @@ final class WindowPresentation: ObservableObject {
 struct LaunchPresentationPicker: View {
     @EnvironmentObject private var presentation: WindowPresentation
     var body: some View {
-        Picker(tr("Window on launch"), selection: $presentation.launch) {
-            Text(tr("Remember last mode")).tag(LaunchPresentation.last)
-            Text(tr("Window")).tag(LaunchPresentation.window)
-            Text(tr("Edge panel")).tag(LaunchPresentation.edge)
-        }
+        SettingsMenuRow(title: tr("Window on launch"), selection: $presentation.launch,
+            choices: [(.last, tr("Remember last mode")), (.window, tr("Window")), (.edge, tr("Edge panel"))])
     }
 }
 

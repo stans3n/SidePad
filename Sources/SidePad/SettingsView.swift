@@ -25,14 +25,13 @@ struct SettingsView: View {
     @State private var width: CGFloat = 0
 
     var body: some View {
-        let compact = width < 540
-        let stacked = width < (Localization.shared.resolved == .english ? 766 : 618)
+        let stacked = width < (Localization.shared.resolved == .english ? 774 : 640)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 HStack(spacing: 8) {
                     leading
                     Spacer(minLength: 0)
-                    LanguageControl(compact: compact)
+                    LanguageControl().fixedSize()
                 }
                 categories.padding(.top, stacked ? 48 : 5)
             }
@@ -40,6 +39,7 @@ struct SettingsView: View {
             .background(InteractionRegion(kind: .move, began: { _ in }, changed: { _ in }, ended: { _ in }))
             content
                 .formStyle(.grouped)
+                .toggleStyle(.switch)
                 .scrollContentBackground(.hidden)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -63,7 +63,11 @@ struct SettingsView: View {
         HStack(spacing: 8) {
             if inline {
                 Button(action: back) {
-                    Label(tr("Back"), systemImage: "chevron.left").padding(.horizontal, 8).frame(height: 32)
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left")
+                        if width >= 440 { Text(tr("Back")) }
+                    }.padding(.horizontal, 6).frame(minWidth: 28, minHeight: 32)
+                        .accessibilityLabel(tr("Back"))
                 }.buttonStyle(PadRowStyle()).keyboardShortcut("[", modifiers: .command)
             }
             Text(tr("Settings")).font(PadStyle.title).accessibilityAddTraits(.isHeader)
@@ -79,29 +83,26 @@ struct SettingsView: View {
         Form {
             Section(tr("Workspace")) {
                 LaunchPresentationPicker()
-                Picker(tr("Open on launch"), selection: $store.defaultPage) {
-                    Text(tr("Today")).tag(DefaultPage.today)
-                    Text(tr("Last opened")).tag(DefaultPage.lastOpened)
-                }
+                SettingsMenuRow(title: tr("Open on launch"), selection: $store.defaultPage,
+                    choices: [(.today, tr("Today")), (.lastOpened, tr("Last opened"))])
                 Toggle(tr("Show completed tasks in Today"), isOn: $store.showCompletedToday)
             }
             Section(tr("Panel")) {
                 PanelLevelToggle()
-                Picker(tr("Dock edge"), selection: $store.side) {
-                    Text(tr("Left")).tag(DockEdge.left)
-                    Text(tr("Right")).tag(DockEdge.right)
-                }.pickerStyle(.segmented)
-                Picker(tr("Rail width"), selection: $store.railWidthPreference) {
-                    Text(tr("Minimal")).tag(RailWidthPreference.minimal)
-                    Text(tr("Compact")).tag(RailWidthPreference.compact)
-                    Text(tr("Standard")).tag(RailWidthPreference.standard)
-                }.pickerStyle(.segmented)
+                SettingsRow(title: tr("Dock edge")) {
+                    SettingsChoices(title: tr("Dock edge"), selection: $store.side,
+                        choices: [(.left, tr("Left")), (.right, tr("Right"))])
+                        .frame(width: 146)
+                }
+                SettingsRow(title: tr("Rail width")) {
+                    SettingsChoices(title: tr("Rail width"), selection: $store.railWidthPreference,
+                        choices: [(.minimal, tr("Minimal")), (.compact, tr("Compact")), (.standard, tr("Standard"))])
+                        .frame(width: Localization.shared.resolved == .english ? 222 : 186)
+                }
                 Toggle(tr("Auto-hide when docked"), isOn: $store.autoHide)
                 if store.autoHide {
-                    Picker(tr("Hide panel"), selection: $store.hideUntilExternalClick) {
-                        Text(tr("After pointer leaves")).tag(false)
-                        Text(tr("On outside click")).tag(true)
-                    }
+                    SettingsMenuRow(title: tr("Hide when"), selection: $store.hideUntilExternalClick,
+                        choices: [(true, tr("On outside click")), (false, tr("After pointer leaves"))])
                     if !store.hideUntilExternalClick {
                         HStack {
                             Slider(value: $store.hoverDelay, in: 0...1.5, step: 0.05) { Text(tr("Hide delay")) }

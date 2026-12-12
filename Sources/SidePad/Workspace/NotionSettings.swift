@@ -71,15 +71,13 @@ struct NotionSettings: View {
     }
 
     private func picker(_ name: String, _ path: WritableKeyPath<StorageRules, StorageChoice>, inherit: Bool = true) -> some View {
-        Picker(name, selection: Binding(get: { library.settings.rules[keyPath: path] }, set: { mode in
+        SettingsMenuRow(title: name, selection: Binding(get: { library.settings.rules[keyPath: path] }, set: { mode in
             var rules = library.settings.rules
             rules[keyPath: path] = mode
             if library.settings.grants.isEmpty { apply(rules) } else { pending = rules }
-        })) {
-            ForEach(StorageChoice.allCases.filter { inherit || $0 != .automatic }, id: \.self) {
-                Text($0 == .automatic ? tr("Inherit") : tr($0.rawValue)).tag($0)
-            }
-        }
+        }), choices: StorageChoice.allCases.filter { inherit || $0 != .automatic }.map {
+            ($0, $0 == .automatic ? tr("Inherit") : tr($0.rawValue))
+        })
     }
 
     private func apply(_ rules: StorageRules) {

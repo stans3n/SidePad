@@ -149,3 +149,73 @@ struct PadNotice: View {
         .font(PadStyle.secondary)
     }
 }
+
+/// Keep short controls intact. At narrow widths the value moves below its label.
+struct SettingsRow<Control: View>: View {
+    let title: String
+    @ViewBuilder var control: () -> Control
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                Text(title).fixedSize()
+                Spacer(minLength: 0)
+                control().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                control()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct SettingsValueMenu<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [(Value, String)]
+    var language = false
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let value = choices.first { $0.0 == selection }?.1 ?? ""
+        Menu {
+            ForEach(choices, id: \.0) { option in
+                Toggle(isOn: Binding(get: { selection == option.0 }, set: { _ in
+                    if selection != option.0 { selection = option.0 }
+                })) { Text(verbatim: option.1) }
+            }
+        } label: {
+            HStack(spacing: 7) {
+                if language {
+                    HStack(alignment: .bottom, spacing: -3) {
+                        Text(verbatim: "文").offset(y: -2)
+                        Text(verbatim: "A").font(.system(size: 12, weight: .medium)).offset(y: 2)
+                    }.accessibilityHidden(true)
+                }
+                Text(verbatim: value).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12).frame(minHeight: 32)
+            .background(Color.primary.opacity(hovered && enabled ? 0.12 : 0.065), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .onHover { hovered = $0 }
+        .accessibilityLabel(title).accessibilityValue(value)
+        .help(title + " · " + value)
+    }
+}
+
+struct SettingsMenuRow<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [(Value, String)]
+    var body: some View {
+        SettingsRow(title: title) {
+            SettingsValueMenu(title: title, selection: $selection, choices: choices)
+        }
+    }
+}

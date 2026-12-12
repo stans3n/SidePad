@@ -8,9 +8,8 @@ struct AISettingsView: View {
 
     var body: some View {
         Section(tr("AI Providers")) {
-            Picker(tr("Provider"), selection: $settings.provider) {
-                ForEach(AIProviderKind.allCases) { provider in Text(tr(provider.title)).tag(provider) }
-            }
+            SettingsMenuRow(title: tr("Provider"), selection: $settings.provider,
+                choices: AIProviderKind.allCases.map { ($0, tr($0.title)) })
             .disabled(settings.isTesting)
             switch settings.provider {
             case .deepSeek:

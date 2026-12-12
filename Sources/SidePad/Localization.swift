@@ -98,30 +98,10 @@ extension Date {
 }
 
 struct LanguageControl: View {
-    var compact: Bool
     var body: some View {
         @Bindable var language = Localization.shared
-        Menu {
-            Picker(tr("Language"), selection: $language.choice) {
-                ForEach(AppLanguage.allCases, id: \.self) { option in
-                    Text(verbatim: option.name).tag(option)
-                }
-            }.pickerStyle(.inline)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "globe").font(PadStyle.icon)
-                if !compact {
-                    Text(verbatim: language.choice.name).lineLimit(1)
-                    Image(systemName: "chevron.down").font(PadStyle.metadata)
-                }
-            }
-            .padding(.horizontal, compact ? 0 : 10)
-            .frame(minWidth: 32, minHeight: 32).contentShape(Capsule())
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .accessibilityLabel(tr("Language")).accessibilityValue(language.choice.name)
-        .help(tr("Language") + " · " + language.choice.name)
+        SettingsValueMenu(title: tr("Language"), selection: $language.choice,
+                          choices: AppLanguage.allCases.map { ($0, $0.name) }, language: true)
     }
 }
 

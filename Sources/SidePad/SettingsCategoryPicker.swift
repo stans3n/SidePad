@@ -1,84 +1,87 @@
 import AppKit
 import SwiftUI
 
-/// AppKit owns the four segments and their accessibility actions. Only the
-/// selection lens moves. Both the labels and the hit targets stay in place.
 struct SettingsCategoryPicker: View {
-    typealias Page = SettingsNavigation.Page
-    @Binding var page: Page
-    @State private var tracking: CGFloat?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
-    private var strong: Bool { contrast == .increased }
-    private var index: Int { Page.allCases.firstIndex(of: page) ?? 0 }
-    private var motion: Animation? {
-        reduceMotion ? nil : .smooth(duration: PadMotion.attachment.rawValue)
-    }
-
+    @Binding var page: SettingsNavigation.Page
     var body: some View {
-        CategorySegments(page: $page, tracking: $tracking)
-            .frame(height: 38)
-            .overlay {
-                GeometryReader { proxy in
-                    let step = proxy.size.width / CGFloat(Page.allCases.count)
-                    let x = (tracking ?? CGFloat(index)) * step
-                    ZStack(alignment: .leading) {
-                        PadStyle.document
-                        Capsule().fill(Color.primary.opacity(scheme == .dark ? 0.13 : 0.075))
-                            .overlay { Capsule().strokeBorder(Color.primary.opacity(strong ? 0.45 : 0.05)) }
-                        lens
-                            .frame(width: step - 6, height: 32)
-                            .scaleEffect(x: tracking != nil && !reduceMotion ? 1.055 : 1,
-                                         y: tracking != nil && !reduceMotion ? 1.12 : 1)
-                            .offset(x: x + 3)
-                            .animation(motion, value: page)
-                            .animation(motion, value: tracking != nil)
-                        HStack(spacing: 0) {
-                            ForEach(Page.allCases, id: \.self) { choice in
-                                Text(verbatim: tr(choice.rawValue))
-                                    .font(PadStyle.body.weight(choice == page ? .semibold : .medium))
-                                    .foregroundStyle(Color.primary.opacity(choice == page || strong ? 1 : 0.78))
-                                    .lineLimit(1).frame(width: step)
-                            }
-                        }
-                    }
-                }
-                .allowsHitTesting(false).accessibilityHidden(true)
-            }
-            .frame(maxWidth: Localization.shared.resolved == .english ? 420 : 312)
-    }
-
-    @ViewBuilder private var lens: some View {
-        let rim = strong ? Color.primary.opacity(0.8) : Color.white.opacity(scheme == .dark ? 0.22 : 0.85)
-        Group {
-            if opaque {
-                Capsule().fill(Color(nsColor: scheme == .dark ? .darkGray : .white))
-            } else {
-                let tint: Color? = scheme == .dark ? .white.opacity(0.16) : nil
-                Color.clear.glassEffect(.regular.tint(tint).interactive(!reduceMotion), in: .capsule)
-            }
-        }
-        .overlay { Capsule().strokeBorder(rim, lineWidth: strong ? 1.5 : 0.7) }
-        .shadow(color: .black.opacity(opaque ? 0 : 0.13), radius: 2, y: 1)
+        SettingsChoices(title: tr("Settings category"), selection: $page,
+            choices: SettingsNavigation.Page.allCases.map { ($0, tr($0.rawValue)) }, category: true)
+            .frame(maxWidth: Localization.shared.resolved == .english ? 416 : 312)
     }
 }
 
-private struct CategorySegments: NSViewRepresentable {
-    typealias Page = SettingsNavigation.Page
-    @Binding var page: Page
-    @Binding var tracking: CGFloat?
+/// AppKit owns the single selection, focus ring and accessibility children.
+/// The painted labels use the same fixed hit regions as the native segments.
+struct SettingsChoices<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [(Value, String)]
+    var category = false
+    @State private var hovered: Int?
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let labels = choices.map(\.1)
+        let current = choices.firstIndex { $0.0 == selection } ?? 0
+        SegmentHost(title: title, labels: labels, selected: current) { selection = choices[$0].0 }
+            .frame(height: category ? 36 : 32)
+            .overlay {
+                GeometryReader { proxy in
+                    let width = proxy.size.width / CGFloat(choices.count)
+                    HStack(spacing: 0) {
+                        ForEach(choices.indices, id: \.self) { index in
+                            let selected = index == current
+                            Text(verbatim: labels[index])
+                                .font(PadStyle.body.weight(selected ? .semibold : .regular))
+                                .lineLimit(1).minimumScaleFactor(0.80)
+                                .foregroundStyle(Color.primary.opacity(enabled ? 1 : 0.45))
+                                .padding(.horizontal, 4)
+                                .frame(width: width, height: proxy.size.height)
+                                .background {
+                                    Capsule()
+                                        .fill(selected ? Color.primary.opacity(scheme == .dark ? 0.19 : 0.12)
+                                              : hovered == index && enabled ? PadStyle.hover : .clear)
+                                        .overlay {
+                                            if selected && contrast == .increased { Capsule().strokeBorder(.primary) }
+                                        }
+                                        .padding(category ? 1 : 2)
+                                }
+                        }
+                    }
+                    .background(category ? Color.clear : PadStyle.press, in: Capsule())
+                    .background(PadStyle.document)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.onContinuousHover { phase in
+                        switch phase {
+                        case let .active(point): hovered = Int(point.x * CGFloat(choices.count) / max(1, proxy.size.width))
+                        case .ended: hovered = nil
+                        }
+                    }
+                }
+            }
+            .transaction { $0.animation = nil }
+    }
+}
+
+private struct SegmentHost: NSViewRepresentable {
+    let title: String
+    let labels: [String]
+    let selected: Int
+    let choose: (Int) -> Void
 
     func makeNSView(context: Context) -> NSView {
-        // Keep NSControl's alignment insets out of the track geometry.
         let mount = NSView()
         let control = SettingsSegments(frame: mount.bounds)
         control.autoresizingMask = [.width, .height]
-        control.segmentCount = Page.allCases.count
+        control.segmentCount = labels.count
         control.segmentDistribution = .fillEqually
         control.trackingMode = .selectOne
-        control.borderShape = .capsule
         control.focusRingType = .exterior
         control.target = control
         control.action = #selector(SettingsSegments.commit)
@@ -88,23 +91,19 @@ private struct CategorySegments: NSViewRepresentable {
 
     func updateNSView(_ mount: NSView, context: Context) {
         guard let control = mount.subviews.first as? SettingsSegments else { return }
-        control.setAccessibilityLabel(tr("Settings category"))
+        control.setAccessibilityLabel(title)
         control.isEnabled = context.environment.isEnabled
-        for (i, choice) in Page.allCases.enumerated() {
-            let label = tr(choice.rawValue)
-            if control.label(forSegment: i) != label { control.setLabel(label, forSegment: i) }
+        for (i, label) in labels.enumerated() where control.label(forSegment: i) != label {
+            control.setLabel(label, forSegment: i)
         }
-        let selected = Page.allCases.firstIndex(of: page) ?? 0
         if control.selectedSegment != selected { control.selectedSegment = selected }
-        control.choose = { page = Page.allCases[$0] }
-        control.preview = { tracking = $0 }
+        control.choose = choose
     }
 }
 
 final class SettingsSegments: NSSegmentedControl {
     var choose: ((Int) -> Void)?
-    var preview: ((CGFloat?) -> Void)?
-    private var pressed = false
+    private var pressed: Int?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var focusRingMaskBounds: NSRect { bounds }
@@ -123,27 +122,21 @@ final class SettingsSegments: NSSegmentedControl {
         sendAction(action, to: target)
     }
 
-    private func position(_ event: NSEvent) -> CGFloat {
-        let x = convert(event.locationInWindow, from: nil).x
-        return min(CGFloat(segmentCount - 1), max(0, x * CGFloat(segmentCount) / max(bounds.width, 1) - 0.5))
+    private func hit(_ event: NSEvent) -> Int? {
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return nil }
+        return Int(point.x * CGFloat(segmentCount) / max(1, bounds.width))
     }
-
-    override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        pressed = true
-        preview?(position(event).rounded())
-    }
+    override func mouseDown(with event: NSEvent) { pressed = isEnabled ? hit(event) : nil }
     override func mouseDragged(with event: NSEvent) {
-        if pressed { preview?(position(event)) }
+        if hit(event) != pressed { pressed = nil }
     }
     override func mouseUp(with event: NSEvent) {
-        guard pressed else { return }
-        pressed = false
-        preview?(nil)
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { select(Int(position(event).rounded())) }
+        defer { pressed = nil }
+        if let pressed, pressed == hit(event) { select(pressed) }
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if pressed && newWindow !== window { pressed = false; preview?(nil) }
+        pressed = nil
         super.viewWillMove(toWindow: newWindow)
     }
     override func keyDown(with event: NSEvent) {
