@@ -100,7 +100,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         presentation = WindowPresentation(defaults: self.store.defaults)
         workspaceWindow = WorkspaceWindow(preferences: presentation)
         self.threads = threads ?? ThreadStore()
-        self.aiSettings = aiSettings ?? AISettingsStore()
+        self.aiSettings = aiSettings ?? AISettingsStore(defaults: self.store.defaults)
         self.attachments = attachments ?? AttachmentStore()
         threadsCoordinator = ThreadsCoordinator(workspace: self.store, threads: self.threads, settings: self.aiSettings)
         threadsViewState = ThreadsViewState()

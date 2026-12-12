@@ -117,7 +117,7 @@ struct WorkspaceInteractionTests {
 
     @Test func websiteNoticesFollowCurrentNavigationOnly() throws {
         _ = NSApplication.shared
-        let content = WebContent(loadPage: false)
+        let content = WebContent(loadPage: false, fixtureHTML: "<p>Offline</p>")
         let id = UUID()
         content.wake(id, url: try #require(URL(string: "about:blank")))
         defer { content.sleep(id) }

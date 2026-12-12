@@ -16,14 +16,19 @@ final class FaviconStore: ObservableObject {
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let session = URLSession(configuration: .ephemeral)
         return FaviconStore(directory: root?.appendingPathComponent("SidePad/Favicons")) { url in
-            let (bytes, response) = try await session.bytes(for: URLRequest(url: url, timeoutInterval: 8))
-            var data = Data()
-            for try await byte in bytes {
-                guard data.count < 1_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
-                data.append(byte)
-            }
-            return (data, response)
+            try await download(url, using: session)
         }
+    }
+
+    private nonisolated static func download(_ url: URL, using session: URLSession) async throws -> (Data, URLResponse) {
+        let (bytes, response) = try await session.bytes(for: URLRequest(url: url, timeoutInterval: 8))
+        guard response.expectedContentLength <= 1_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < 1_000_000 else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        return (data, response)
     }
 
     init(directory: URL?, fetch: Fetch? = nil) {

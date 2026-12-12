@@ -64,12 +64,17 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         open(id, url: url)
     }
 
+    static func configuration(isolated: Bool) -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = isolated ? .nonPersistent() : .default()
+        return configuration
+    }
+
     private func open(_ id: UUID, url: URL) {
         activeID = id
         siteURL = url
         if webView == nil {
-            let configuration = WKWebViewConfiguration()
-            configuration.websiteDataStore = fixtureHTML == nil ? .default() : .nonPersistent()
+            let configuration = Self.configuration(isolated: fixtureHTML != nil)
             let view = ClickableWebView(frame: .zero, configuration: configuration)
             view.navigationDelegate = self
             view.uiDelegate = self

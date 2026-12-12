@@ -130,6 +130,7 @@ struct SidePadTests {
             controller.store.selection = .web(WebItem.chatGPTID)
             let webView = controller.webContent.webView
             #expect(WebContent.initialURL.absoluteString == "https://chatgpt.com/")
+            #expect(WebContent.configuration(isolated: false).websiteDataStore.isPersistent)
             #expect(webView?.configuration.websiteDataStore.isPersistent == false)
             let originalSurface = panel.contentView
             let glass = try #require(originalSurface as? NSGlassEffectView)
