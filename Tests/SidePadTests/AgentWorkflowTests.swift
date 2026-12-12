@@ -74,6 +74,14 @@ struct AgentWorkflowTests {
         #expect(preview.contains("Shared text"))
         #expect(!preview.contains("Private title"))
         #expect(!preview.contains("Local notes"))
+        next.mirror?.waitingForEditor = true
+        try doc.save(next)
+        #expect(package().defaults.isEmpty)
+        next.mirror?.waitingForEditor = nil
+        try doc.save(next)
+        doc.syncError = "Offline"
+        #expect(package().defaults.isEmpty)
+        doc.syncError = nil
         let grant = try #require(doc.record.mirror?.grant)
         #expect(try library.payload(doc, grant: grant) == "Shared text")
         doc.edit("Unsent change")
