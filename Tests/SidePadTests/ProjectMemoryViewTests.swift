@@ -82,5 +82,7 @@ struct ProjectMemoryViewTests {
         #expect(urls.filter(\.isFileURL).count == 2)
         #expect(urls.allSatisfy { ["file", "https"].contains($0.scheme ?? "") })
         #expect(urls.contains { $0.path == "/tmp/My Project" })
+        let snapshot = MemoryResourceLinks.urls(in: "codex://launch\nfile:///tmp/tool.command\nhttps://localhost/private\nhttps://example.org/help")
+        #expect(snapshot.compactMap(MemoryResourceLinks.webDestination).map(\.absoluteString) == ["https://example.org/help"])
     }
 }

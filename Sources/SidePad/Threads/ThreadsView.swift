@@ -1064,7 +1064,7 @@ private struct ThreadDetailView: View {
         if url.isFileURL, url.host?.isEmpty != false, url.path.hasPrefix("/"),
            !url.path.hasPrefix("//"), FileManager.default.fileExists(atPath: url.path) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
-        } else if NotionMarkdownPolicy.safeLink(url.absoluteString), NSWorkspace.shared.open(url) {
+        } else if let web = MemoryResourceLinks.webDestination(url), NSWorkspace.shared.open(web) {
             return
         } else {
             viewState.errorMessage = "Unavailable or unsafe link. Review its address or add a trusted location in Resume Workspace."

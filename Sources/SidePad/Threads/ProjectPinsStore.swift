@@ -85,8 +85,12 @@ enum ProjectResumeProjection {
     }
 }
 
-/// Only explicitly supported URL schemes are opened; plain paths become file URLs.
+/// Parsed locations are untrusted, including values from historical checkpoints.
 enum MemoryResourceLinks {
+    static func webDestination(_ url: URL) -> URL? {
+        NotionMarkdownPolicy.safeLink(url.absoluteString) ? url : nil
+    }
+
     static func urls(in text: String) -> [URL] {
         let pattern = #"\]\(([^\n]+?)\)|((?:https?://|file:///|codex://)[^\s<>]+)"#
         let expression = try? NSRegularExpression(pattern: pattern)

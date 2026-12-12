@@ -190,8 +190,14 @@ struct ProjectHistoryView: View {
                         .font(PadStyle.metadata).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 ForEach(MemoryResourceLinks.urls(in: checkpoint.resources.joined(separator: "\n")), id: \.absoluteString) { url in
-                    Link(url.isFileURL ? url.lastPathComponent : url.absoluteString, destination: url)
-                        .font(PadStyle.secondary).lineLimit(2)
+                    if let web = MemoryResourceLinks.webDestination(url) {
+                        Link(destination: web) { Text(verbatim: web.absoluteString) }
+                            .font(PadStyle.secondary).lineLimit(2)
+                    } else {
+                        Text(verbatim: url.isFileURL ? url.path : url.absoluteString)
+                            .font(PadStyle.secondary).textSelection(.enabled)
+                            .help("Review local locations in Resume Workspace")
+                    }
                 }
             } else if let event = entry.event {
                 Text("Recorded activity · \(event.source.rawValue)").font(PadStyle.secondary).foregroundStyle(.secondary)
