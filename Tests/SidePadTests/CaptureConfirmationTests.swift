@@ -42,7 +42,7 @@ struct CaptureConfirmationTests {
     @Test func highConfidenceOfflineThreadWaitsForExplicitConfirmation() async throws {
         let fixture = try Fixture(); defer { fixture.cleanUp() }
         let before = fixture.defaults.data(forKey: "SidePad.workspace.v4")
-        #expect(await fixture.coordinator.capture("项目：Launch plan") == false)
+        #expect(await fixture.coordinator.captureLegacyOffline("项目：Launch plan") == false)
         let plan = try #require(fixture.coordinator.pendingPlan)
         #expect(plan.confidence == 1)
         #expect(fixture.threads.threads.isEmpty && fixture.workspace.tasks.isEmpty)
@@ -62,13 +62,13 @@ struct CaptureConfirmationTests {
 
     @Test func discardAndCancelNeverApplyPendingCreations() async throws {
         let fixture = try Fixture(); defer { fixture.cleanUp() }
-        _ = await fixture.coordinator.capture("项目：Discard this")
+        _ = await fixture.coordinator.captureLegacyOffline("项目：Discard this")
         #expect(fixture.coordinator.pendingPlan != nil)
         fixture.coordinator.discardPending()
         try fixture.coordinator.confirmPending()
         #expect(fixture.threads.threads.isEmpty)
 
-        _ = await fixture.coordinator.capture("task: Cancel this")
+        _ = await fixture.coordinator.captureLegacyOffline("task: Cancel this")
         #expect(fixture.coordinator.pendingPlan != nil)
         fixture.coordinator.cancel()
         #expect(fixture.coordinator.pendingPlan == nil)
@@ -79,7 +79,7 @@ struct CaptureConfirmationTests {
 
     @Test func confirmedTaskCannotBeCreatedAgainByRepeatedCapture() async throws {
         let fixture = try Fixture(); defer { fixture.cleanUp() }
-        _ = await fixture.coordinator.capture("task: Review the release")
+        _ = await fixture.coordinator.captureLegacyOffline("task: Review the release")
         #expect(fixture.workspace.tasks.isEmpty)
         #expect(fixture.coordinator.pendingSummary.contains("Review the release"))
         try fixture.coordinator.confirmPending()
@@ -87,7 +87,7 @@ struct CaptureConfirmationTests {
         try fixture.coordinator.confirmPending()
         #expect(fixture.workspace.tasks.count == 1)
 
-        _ = await fixture.coordinator.capture("task: REVIEW   THE RELEASE")
+        _ = await fixture.coordinator.captureLegacyOffline("task: REVIEW   THE RELEASE")
         #expect(fixture.coordinator.pendingPlan == nil)
         #expect(fixture.coordinator.errorMessage != nil)
         #expect(fixture.workspace.tasks.map(\.id) == [first.id])
@@ -97,7 +97,7 @@ struct CaptureConfirmationTests {
 
     @Test func confirmationRejectsTaskChangesSinceThePreview() async throws {
         let fixture = try Fixture(); defer { fixture.cleanUp() }
-        _ = await fixture.coordinator.capture("task: Proposed task")
+        _ = await fixture.coordinator.captureLegacyOffline("task: Proposed task")
         #expect(fixture.coordinator.pendingPlan != nil)
         fixture.workspace.addTask("Keep manual work", toToday: true)
         #expect(throws: IntentError.stale) { try fixture.coordinator.confirmPending() }
@@ -110,7 +110,7 @@ struct CaptureConfirmationTests {
         let thread = ThreadRecord(title: "Existing")
         try fixture.threads.save(thread)
         fixture.coordinator.selectedThreadID = thread.id
-        _ = await fixture.coordinator.capture("task: Proposed task")
+        _ = await fixture.coordinator.captureLegacyOffline("task: Proposed task")
         #expect(fixture.coordinator.pendingPlan != nil)
         let url = fixture.threads.fileURL(for: thread.id)
         let edited = try String(contentsOf: url, encoding: .utf8) + "\nExternal editor note\n"
@@ -123,7 +123,7 @@ struct CaptureConfirmationTests {
 
     @Test func ambiguousOfflineInputHasNoPreviewAndNoWrites() async throws {
         let fixture = try Fixture(); defer { fixture.cleanUp() }
-        _ = await fixture.coordinator.capture("更新项目并删除所有任务")
+        _ = await fixture.coordinator.captureLegacyOffline("更新项目并删除所有任务")
         #expect(fixture.coordinator.pendingPlan == nil)
         #expect(fixture.coordinator.errorMessage != nil)
         #expect(fixture.workspace.tasks.isEmpty && fixture.threads.threads.isEmpty)

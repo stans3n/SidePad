@@ -10,11 +10,13 @@ enum ThreadMarkdownError: LocalizedError {
 /// Keeps the source and ranges so editing one field never reflows unrelated prose.
 struct ThreadMarkdown {
     let record: ThreadRecord
+    let schemaVersion: Int
     let source: String
     private let metadata: [String: Scalar]
     private let sections: [String: Range<String.Index>]
     private let metadataEnd: String.Index
     private let newline: String
+    private let hasLegacyCheckpointHeading: Bool
 
     private struct Line {
         var content: Range<String.Index>
@@ -59,8 +61,9 @@ struct ThreadMarkdown {
             }
             return value
         }
-        guard try required("schema_version") == "1", metadata["schema_version"]?.quoted == false else {
-            throw ThreadMarkdownError.invalid("Only schema_version: 1 is supported.")
+        guard let schemaVersion = Int(try required("schema_version")), [1, 2].contains(schemaVersion),
+              metadata["schema_version"]?.quoted == false else {
+            throw ThreadMarkdownError.invalid("Only schema_version: 1 or 2 is supported.")
         }
         guard let id = UUID(uuidString: try required("id")),
               let status = ThreadStatus(rawValue: try required("status")) else {
@@ -92,7 +95,8 @@ struct ThreadMarkdown {
         var sections: [String: Range<String.Index>] = [:]
         var active: (name: String, start: String.Index)?
         var fence: (character: Character, count: Int)?
-        let names = Set(bodyFields.map(\.0) + ["Progress Events"])
+        var hasLegacyCheckpointHeading = false
+        let names = Set(bodyFields.map(\.0) + ["Progress Events"] + (schemaVersion >= 2 ? ["Checkpoints"] : []))
         for line in lines.dropFirst(end + 1) {
             let raw = String(source[line.content])
             let text = raw.trimmingCharacters(in: .whitespaces)
@@ -113,6 +117,7 @@ struct ThreadMarkdown {
             active = nil
             if raw.hasPrefix("## ") {
                 let name = String(raw.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                if schemaVersion == 1 && name == "Checkpoints" { hasLegacyCheckpointHeading = true }
                 if names.contains(name) {
                     guard sections[name] == nil else {
                         throw ThreadMarkdownError.invalid("Duplicate section: \(name)")
@@ -130,9 +135,13 @@ struct ThreadMarkdown {
         if let range = sections["Progress Events"] {
             record.progressEvents = try ProgressMarkdown.parse(String(source[range]))
         }
-        return ThreadMarkdown(record: record, source: source, metadata: metadata, sections: sections,
+        if let range = sections["Checkpoints"] {
+            record.checkpoints = try CheckpointMarkdown.parse(String(source[range]))
+        }
+        return ThreadMarkdown(record: record, schemaVersion: schemaVersion, source: source, metadata: metadata, sections: sections,
                               metadataEnd: lines[end].full.lowerBound,
-                              newline: source.contains("\r\n") ? "\r\n" : "\n")
+                              newline: source.contains("\r\n") ? "\r\n" : "\n",
+                              hasLegacyCheckpointHeading: hasLegacyCheckpointHeading)
     }
 
     /// A new document uses a predictable schema; an existing one uses surgical replacements.
@@ -144,14 +153,22 @@ struct ThreadMarkdown {
         if !record.progressEvents.isEmpty {
             text += "## Progress Events\n" + (try ProgressMarkdown.serialize(record.progressEvents)) + "\n\n"
         }
+        if !record.checkpoints.isEmpty {
+            text += "## Checkpoints\n" + (try CheckpointMarkdown.serialize(record.checkpoints)) + "\n\n"
+        }
         try validateNarrativeRoundTrip(text, expected: record)
         return text
     }
 
     func updating(_ updated: ThreadRecord) throws -> String {
         if updated == record { return source }
-        let before = try Self.metadataValues(record)
-        let after = try Self.metadataValues(updated)
+        var before = try Self.metadataValues(record)
+        var after = try Self.metadataValues(updated)
+        before["schema_version"] = String(schemaVersion)
+        after["schema_version"] = String(max(schemaVersion, updated.checkpoints.isEmpty ? 1 : 2))
+        if schemaVersion == 1 && !updated.checkpoints.isEmpty && hasLegacyCheckpointHeading {
+            throw ThreadMarkdownError.invalid("This legacy file already has a custom Checkpoints heading. Rename that heading before creating a checkpoint; its content was not changed.")
+        }
         var edits: [(Range<String.Index>, String)] = []
         var missingMetadata = ""
         for key in after.keys.sorted() where before[key] != after[key] {
@@ -182,6 +199,17 @@ struct ThreadMarkdown {
                 additions += "\(newline)## Progress Events\(newline)\(events)\(newline)"
             }
         }
+        if record.checkpoints != updated.checkpoints {
+            let checkpoints = try CheckpointMarkdown.serialize(updated.checkpoints, newline: newline)
+            if let range = sections["Checkpoints"] {
+                let old = String(source[range])
+                let leading = String(old.prefix(while: { $0.isNewline }))
+                let trailing = String(old.reversed().prefix(while: { $0.isNewline }).reversed())
+                edits.append((range, leading + checkpoints + (trailing.isEmpty ? newline + newline : trailing)))
+            } else {
+                additions += "\(newline)## Checkpoints\(newline)\(checkpoints)\(newline)"
+            }
+        }
         var result = source
         for (range, text) in edits.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) {
             result.replaceSubrange(range, with: text)
@@ -198,6 +226,9 @@ struct ThreadMarkdown {
                 throw ThreadMarkdownError.invalid("\(name) contains a section boundary or an unclosed code fence. Use ### or deeper headings inside a field, and close fenced code blocks.")
             }
         }
+        guard actual.checkpoints == expected.checkpoints else {
+            throw ThreadMarkdownError.invalid("Checkpoints did not survive serialization.")
+        }
         guard try ProgressMarkdown.serialize(actual.progressEvents) == ProgressMarkdown.serialize(expected.progressEvents) else {
             throw ThreadMarkdownError.invalid("Progress Events did not survive serialization.")
         }
@@ -205,7 +236,7 @@ struct ThreadMarkdown {
 
     private static func metadataValues(_ record: ThreadRecord) throws -> [String: String] {
         func quote(_ value: String) throws -> String { String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
-        return ["schema_version": "1", "id": try quote(record.id.uuidString.lowercased()),
+        return ["schema_version": record.checkpoints.isEmpty ? "1" : "2", "id": try quote(record.id.uuidString.lowercased()),
                 "parent_id": try record.parentID.map { try quote($0.uuidString.lowercased()) } ?? "null",
                 "title": try quote(record.title), "status": record.status.rawValue,
                 "created_at": try quote(formatDate(record.createdAt)), "updated_at": try quote(formatDate(record.updatedAt)),

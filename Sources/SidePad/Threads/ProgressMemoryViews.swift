@@ -63,7 +63,7 @@ enum ProgressTimelineProjection {
 }
 
 private enum ProgressPresentation: String, Identifiable {
-    case resume, log, context
+    case context
     var id: String { rawValue }
 }
 
@@ -77,45 +77,32 @@ struct ThreadMemoryActions: View {
     @State private var presentation: ProgressPresentation?
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button("Resume") {
+        Menu {
+            Button("Preview Context") { presentation = .context }
+            Button("Copy Context") {
                 perform {
-                    _ = try coordinator.resumeThread(thread.id)
-                    presentation = .resume
+                    try ProgressContextExport.copy(coordinator.contextMarkdown(threadID: thread.id))
+                    viewState.feedback = "Saved context copied."
                 }
             }
-            Button("Log Progress…") { presentation = .log }
-                .disabled(viewState.isDirty(thread.id) || threads.isReadOnly || workspace.isReadOnly)
-                .help(viewState.isDirty(thread.id) ? "Save or discard your context draft before logging progress" : "Record progress and the next step")
-            Spacer(minLength: 0)
-            Menu {
-                Button("Preview Context") { presentation = .context }
-                Button("Copy Context") {
-                    perform {
-                        try ProgressContextExport.copy(coordinator.contextMarkdown(threadID: thread.id))
-                        viewState.feedback = "Saved context copied."
-                    }
-                }
-                Button("Export Codex Handoff…") {
-                    perform {
-                        let markdown = try coordinator.contextMarkdown(threadID: thread.id)
-                        ProgressContextExport.save(markdown, title: thread.title) { result in
-                            switch result {
-                            case .success: viewState.feedback = "Handoff exported."
-                            case let .failure(error): viewState.errorMessage = error.localizedDescription
-                            }
+            Button("Export Codex Handoff…") {
+                perform {
+                    let markdown = try coordinator.contextMarkdown(threadID: thread.id)
+                    ProgressContextExport.save(markdown, title: thread.title) { result in
+                        switch result {
+                        case .success: viewState.feedback = "Handoff exported."
+                        case let .failure(error): viewState.errorMessage = error.localizedDescription
                         }
                     }
                 }
-            } label: { Image(systemName: "square.and.arrow.up").frame(width: 24, height: 24) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .accessibilityLabel("Export Thread context")
-        }
-        .controlSize(.small)
+            }
+        } label: { Image(systemName: "ellipsis.circle").frame(width: 36, height: 36).contentShape(Rectangle()) }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .accessibilityLabel("Project context and handoff export")
         .sheet(item: $presentation) { mode in
             ProgressMemorySheet(target: .thread(thread.id), workspace: workspace, threads: threads,
                 coordinator: coordinator, viewState: viewState,
-                startLogging: mode == .log, startInContext: mode == .context)
+                startInContext: mode == .context)
         }
     }
 
@@ -239,8 +226,13 @@ struct ProgressMemorySheet: View {
                     }
                     .font(.caption)
                     if let task {
-                        Text(task.isCompleted ? "Task is currently complete" : "Task is currently open")
-                            .font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            Text(task.isCompleted ? "Task is currently complete" : "Task is currently open")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(task.isCompleted ? "Reopen Task" : "Complete Task") { workspace.toggleCompleted(task.id) }
+                                .controlSize(.small).disabled(workspace.isReadOnly)
+                        }
                     }
                     ProgressTimelineView(stations: stations)
                     if let thread, !thread.progressHistory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -300,6 +292,7 @@ private struct ProgressLogForm: View {
     let onCancel: () -> Void
     let onSave: () -> Void
     @State private var error: String?
+    @State private var showSnapshot = false
 
     private var hasContextDraft: Bool { draft.thread.map { viewState.isDirty($0.id) } ?? false }
     var body: some View {
@@ -316,10 +309,16 @@ private struct ProgressLogForm: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     field("Progress note", text: $draft.summary, placeholder: "What changed or what did you learn?", lines: 3...7)
-                    field("Current State", text: $draft.snapshot.currentState, placeholder: "Where the work stands now")
-                    field("Next Action", text: $draft.snapshot.nextAction, placeholder: "One concrete next step")
-                    field("Blockers", text: $draft.snapshot.blockers, placeholder: "What is still blocked or uncertain?")
-                    field("Resume Point", text: $draft.snapshot.resumePoint, placeholder: "Where to pick up next time")
+                    DisclosureGroup("Optional state and next steps", isExpanded: $showSnapshot) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            field("Current State", text: $draft.snapshot.currentState, placeholder: "Where the work stands now")
+                            field("Next Action", text: $draft.snapshot.nextAction, placeholder: "One concrete next step")
+                            field("Blockers", text: $draft.snapshot.blockers, placeholder: "What is still blocked or uncertain?")
+                            field("Resume Point", text: $draft.snapshot.resumePoint, placeholder: "Where to pick up next time")
+                        }
+                        .padding(.top, 8)
+                    }
+                    .font(.caption)
                 }
             }
             if hasContextDraft {

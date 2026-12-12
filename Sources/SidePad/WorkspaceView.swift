@@ -38,7 +38,7 @@ private enum TaskLayout {
     static let todayInset: CGFloat = 7
     static let tasksInset: CGFloat = 10
     static let checkboxSpacing: CGFloat = 4
-    static let iconColumnWidth: CGFloat = 28
+    static let iconColumnWidth: CGFloat = 36
 }
 
 enum HeaderMetrics {
@@ -249,12 +249,14 @@ enum WebsiteRailAction: Equatable {
 }
 
 struct WorkspaceView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: WorkspaceStore
     @ObservedObject var webContent: WebContent
     @ObservedObject var threads: ThreadStore
     @ObservedObject var aiSettings: AISettingsStore
     @ObservedObject var threadsCoordinator: ThreadsCoordinator
     @ObservedObject var threadsViewState: ThreadsViewState
+    @ObservedObject var attachments: AttachmentStore
     let hide: () -> Void
     let beginMove: (NSPoint) -> Void
     let move: (NSPoint) -> Void
@@ -397,7 +399,7 @@ struct WorkspaceView: View {
             case .tasks:
                 TasksView(store: store, openTaskHistory: { progressTarget = .task($0) })
             case .threads:
-                ThreadsView(workspace: store, threads: threads, settings: aiSettings,
+                ThreadsView(workspace: store, threads: threads, settings: aiSettings, attachments: attachments,
                             coordinator: threadsCoordinator, viewState: threadsViewState)
             case let .web(id):
                 if let item = store.webItem(id: id) {
@@ -407,7 +409,7 @@ struct WorkspaceView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .id(store.selection)
-        .transition(.opacity.animation(.easeInOut(duration: 0.12)))
+        .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.18)))
     }
 
     private var rail: some View {
@@ -468,7 +470,7 @@ struct WorkspaceView: View {
         .frame(width: RailMetrics.width(store.railWidthPreference))
         .frame(maxHeight: .infinity)
         .background(.regularMaterial)
-        .animation(.easeInOut(duration: 0.18), value: store.railWidthPreference)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.railWidthPreference)
         .overlay(alignment: store.side == .right ? .trailing : .leading) {
             Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 0.5)
         }
@@ -537,7 +539,8 @@ private struct TaskEntryView: View {
         HStack(spacing: TaskLayout.checkboxSpacing) {
             Image(systemName: "plus")
                 .foregroundStyle(.secondary)
-                .frame(width: TaskLayout.iconColumnWidth, height: 30)
+                .frame(width: TaskLayout.iconColumnWidth, height: 36)
+                    .contentShape(Rectangle())
             TextField(title, text: $text)
                 .textFieldStyle(.plain)
                 .onSubmit { store.addTask(text, toToday: toToday); text = "" }
@@ -600,7 +603,8 @@ struct TaskRow: View {
                 Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 17))
                     .foregroundStyle(task.isCompleted ? Color.secondary : Color.accentColor)
-                    .frame(width: TaskLayout.iconColumnWidth, height: 30)
+                    .frame(width: TaskLayout.iconColumnWidth, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(task.isCompleted ? "Mark incomplete" : "Complete \(task.title)")
@@ -667,15 +671,18 @@ struct TaskRow: View {
         else { beginEditing() }
     }
     private var titleView: some View {
-        Text(task.title)
-            .strikethrough(task.isCompleted)
-            .foregroundStyle(task.isCompleted ? .secondary : .primary)
-            .lineLimit(2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: 30)
-            .contentShape(Rectangle())
-            .onTapGesture { activateTitle() }
-            .help(openHistory == nil ? "Edit task" : "View progress history; use Edit in the task menu to rename")
+        Button(action: activateTitle) {
+            Text(task.title)
+                .strikethrough(task.isCompleted)
+                .foregroundStyle(task.isCompleted ? .secondary : .primary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(openHistory == nil ? "Edit \(task.title)" : "Progress for \(task.title)")
+        .help(openHistory == nil ? "Edit task" : "View progress history; use Edit in the task menu to rename")
     }
     private func finishEditing() {
         guard editing else { return }
@@ -705,7 +712,7 @@ private struct TaskDropTarget: ViewModifier {
                 _ = provider.loadObject(ofClass: NSString.self) { value, _ in
                     guard let text = value as? String, let id = UUID(uuidString: text) else { return }
                     DispatchQueue.main.async {
-                        withAnimation(.easeInOut(duration: 0.16)) {
+                        withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.18)) {
                             store.placeTask(id, inToday: toToday, relativeTo: targetID)
                             store.draggedTaskID = nil
                             store.hoveredTaskSection = nil
@@ -802,7 +809,7 @@ private struct TaskSection: View {
             _ = provider.loadObject(ofClass: NSString.self) { value, _ in
                 guard let text = value as? String, let id = UUID(uuidString: text) else { return }
                 DispatchQueue.main.async {
-                    withAnimation(.easeInOut(duration: 0.16)) {
+                    withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.18)) {
                         store.placeTask(id, inToday: dropToToday)
                         store.draggedTaskID = nil
                         store.hoveredTaskSection = nil

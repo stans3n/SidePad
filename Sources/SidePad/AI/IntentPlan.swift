@@ -21,7 +21,13 @@ enum IntentOperationKind: String, Codable, CaseIterable {
     case createThread = "create_thread", createTask = "create_task", createSubtask = "create_subtask"
     case updateThreadContext = "update_thread_context", appendProgressEvent = "append_progress_event"
     case changeThreadStatus = "change_thread_status"
+    case changeTaskStatus = "change_task_status"
     var isCreation: Bool { [.createThread, .createTask, .createSubtask].contains(self) }
+}
+
+enum IntentTaskStatus: String, Codable, CaseIterable {
+    case open, completed
+    var isCompleted: Bool { self == .completed }
 }
 
 struct IntentOperation: Codable, Equatable {
@@ -36,9 +42,11 @@ struct IntentOperation: Codable, Equatable {
     var context: IntentContextUpdate?
     var progress: String?
     var status: ThreadStatus?
+    var taskStatus: IntentTaskStatus?
     enum CodingKeys: String, CodingKey {
         case operation, ref, target, parentRef = "parent_ref", threadRef = "thread_ref", title, dueDate = "due_date"
         case priority, context, progress, status
+        case taskStatus = "task_status"
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -47,6 +55,7 @@ struct IntentOperation: Codable, Equatable {
         try c.encode(threadRef, forKey: .threadRef); try c.encode(title, forKey: .title)
         try c.encode(dueDate, forKey: .dueDate); try c.encode(priority, forKey: .priority)
         try c.encode(context, forKey: .context); try c.encode(progress, forKey: .progress); try c.encode(status, forKey: .status)
+        try c.encodeIfPresent(taskStatus, forKey: .taskStatus)
     }
 }
 

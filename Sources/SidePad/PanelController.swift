@@ -13,13 +13,6 @@ final class SidePadPanel: NSPanel {
     }
 }
 
-final class PanelSurface: NSVisualEffectView {
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
-    }
-}
-
 private enum DragPhase {
     case idle
     case docked(start: NSPoint, frame: NSRect, edge: DockEdge)
@@ -33,6 +26,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     let store: WorkspaceStore
     let threads: ThreadStore
     let aiSettings: AISettingsStore
+    let attachments: AttachmentStore
     let threadsCoordinator: ThreadsCoordinator
     let threadsViewState: ThreadsViewState
     private(set) var isShown = false
@@ -59,10 +53,11 @@ final class PanelController: NSObject, NSWindowDelegate {
     private var todayPreferredHeight: CGFloat?
     private var applyingWorkspaceFrame = false
 
-    init(loadPage: Bool = true, store: WorkspaceStore? = nil, threads: ThreadStore? = nil, aiSettings: AISettingsStore? = nil) {
+    init(loadPage: Bool = true, store: WorkspaceStore? = nil, threads: ThreadStore? = nil, aiSettings: AISettingsStore? = nil, attachments: AttachmentStore? = nil) {
         self.store = store ?? WorkspaceStore()
         self.threads = threads ?? ThreadStore()
         self.aiSettings = aiSettings ?? AISettingsStore()
+        self.attachments = attachments ?? AttachmentStore()
         threadsCoordinator = ThreadsCoordinator(workspace: self.store, threads: self.threads, settings: self.aiSettings)
         threadsViewState = ThreadsViewState()
         webContent = WebContent(loadPage: false)
@@ -80,19 +75,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.backgroundColor = .clear
         panel.isMovable = false
         panel.animationBehavior = .none
-        let surface = PanelSurface(frame: .zero)
-        surface.material = .underWindowBackground
-        surface.blendingMode = .behindWindow
-        surface.state = .active
-        surface.wantsLayer = true
-        surface.layer?.backgroundColor = NSColor.clear.cgColor
-        surface.layer?.cornerRadius = 20
-        surface.layer?.masksToBounds = true
-        surface.layer?.borderWidth = 0.5
-        surface.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
-        let host = NSHostingView(rootView: WorkspaceView(store: self.store, webContent: webContent,
+        let host = FirstMouseHostingView(rootView: WorkspaceView(store: self.store, webContent: webContent,
             threads: self.threads, aiSettings: self.aiSettings, threadsCoordinator: threadsCoordinator,
-            threadsViewState: threadsViewState,
+            threadsViewState: threadsViewState, attachments: self.attachments,
             hide: { [weak self] in self?.hideFromRail() },
             beginMove: { [weak self] in self?.beginMove(at: $0) },
             move: { [weak self] in self?.move(to: $0) },
@@ -105,10 +90,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         host.sizingOptions = []
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
-        host.frame = surface.bounds
-        host.autoresizingMask = [.width, .height]
-        surface.addSubview(host)
-        panel.contentView = surface
+        panel.contentView = PanelMaterial.make(content: host)
+        panel.initialFirstResponder = host
         panel.onInteraction = { [weak self] in
             guard let self else { return }
             self.rememberForegroundApplication()
@@ -545,7 +528,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func transition(to frame: NSRect, animated: Bool,
                             completion: @escaping @MainActor @Sendable () -> Void) {
-        guard animated else {
+        guard animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             applyingWorkspaceFrame = true
             panel.setFrame(frame, display: true)
             applyingWorkspaceFrame = false

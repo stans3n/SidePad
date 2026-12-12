@@ -22,6 +22,7 @@ struct ThreadRecord: Identifiable, Equatable {
     var progressHistory: String
     var linkedResources: String
     var progressEvents: [ProgressEvent]
+    var checkpoints: [ThreadCheckpoint]
 
     init(id: UUID = UUID(), title: String, parentID: UUID? = nil,
          status: ThreadStatus = .active, createdAt: Date = Date(),
@@ -29,7 +30,7 @@ struct ThreadRecord: Identifiable, Equatable {
          summary: String = "", currentState: String = "", nextAction: String = "",
          blockers: String = "", resumePoint: String = "", notes: String = "",
          progressHistory: String = "", linkedResources: String = "",
-         progressEvents: [ProgressEvent] = []) {
+         progressEvents: [ProgressEvent] = [], checkpoints: [ThreadCheckpoint] = []) {
         self.id = id
         self.parentID = parentID
         self.title = title
@@ -46,5 +47,6 @@ struct ThreadRecord: Identifiable, Equatable {
         self.progressHistory = progressHistory
         self.linkedResources = linkedResources
         self.progressEvents = progressEvents
+        self.checkpoints = checkpoints
     }
 }

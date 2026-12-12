@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var store: WorkspaceStore
     @ObservedObject var aiSettings: AISettingsStore
+    @ObservedObject var attachments: AttachmentStore
 
     var body: some View {
         Form {
@@ -50,6 +51,7 @@ struct SettingsView: View {
                     .disabled(store.webHeightRatio == nil && store.webSize == nil)
             }
             AISettingsView(settings: aiSettings)
+            AttachmentSettingsView(store: attachments)
         }
         .formStyle(.grouped)
         .frame(width: 480, height: 650)

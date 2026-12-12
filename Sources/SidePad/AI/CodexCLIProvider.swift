@@ -150,7 +150,7 @@ struct CodexCLIProvider: AIProvider {
         let encodedPath = String(decoding: try JSONEncoder().encode(instructions.path), as: UTF8.self)
         var args = ["exec", "--strict-config", "--ignore-user-config", "--ignore-rules", "--ephemeral",
                     "--sandbox", "read-only", "--skip-git-repo-check", "--color", "never", "--json",
-                    "--cd", directory.path, "--output-schema", try AIResources.url("IntentSchema_v1", extension: "json").path,
+                    "--cd", directory.path, "--output-schema", try AIResources.url("IntentSchema_v2", extension: "json").path,
                     "--output-last-message", output.path]
         // Disable every feature known to this binary, including newly introduced tool families.
         for feature in disabledFeatures { args += ["--disable", feature] }

@@ -62,7 +62,12 @@ struct TaskDragSurface: NSViewRepresentable {
     let dragBegan: () -> Void
     let dragEnded: () -> Void
 
-    func makeNSView(context: Context) -> TaskDragView { TaskDragView() }
+    func makeNSView(context: Context) -> TaskDragView {
+        let view = TaskDragView()
+        // The underlying SwiftUI Button provides keyboard/VoiceOver activation.
+        view.setAccessibilityElement(false)
+        return view
+    }
     func updateNSView(_ view: TaskDragView, context: Context) {
         view.id = id
         view.title = title
@@ -82,6 +87,7 @@ final class TaskDragView: NSView, NSDraggingSource {
     private var dragging = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func mouseDown(with event: NSEvent) {
         mouseDownPoint = convert(event.locationInWindow, from: nil)
         dragging = false

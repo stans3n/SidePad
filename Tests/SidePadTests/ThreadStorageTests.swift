@@ -44,7 +44,7 @@ struct ThreadStorageTests {
     @Test func metadataRejectsAmbiguousOrUnsupportedYAML() throws {
         let valid = try ThreadMarkdown.serialize(ThreadRecord(title: "Safe", createdAt: date))
         let invalid = [
-            valid.replacingOccurrences(of: "schema_version: 1", with: "schema_version: 2"),
+            valid.replacingOccurrences(of: "schema_version: 1", with: "schema_version: 99"),
             valid.replacingOccurrences(of: "schema_version: 1", with: "schema_version: \"1\""),
             valid.replacingOccurrences(of: "status: active", with: "status: invented"),
             valid.replacingOccurrences(of: "title: \"Safe\"", with: "title: null"),

@@ -32,7 +32,7 @@ struct IntentTests {
             var object = base
             switch mutation {
             case "unknown": object["command"] = "touch /tmp/forbidden"
-            case "version": object["schema_version"] = 2
+            case "version": object["schema_version"] = 3
             case "type": object["confidence"] = true
             case "missing": object.removeValue(forKey: "clarification")
             case "operation":

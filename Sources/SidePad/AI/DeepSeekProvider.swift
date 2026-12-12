@@ -7,16 +7,20 @@ struct DeepSeekProvider: AIProvider {
     let baseURL: String
     let model: String
     let timeout: TimeInterval
+    let maximumAttempts: Int
+    let maximumOutputTokens: Int
     private let apiKey: String
     private let transport: Transport
     private let sleep: Sleeper
 
     init(apiKey: String, baseURL: String = "https://api.deepseek.com", model: String = "deepseek-flash",
-         timeout: TimeInterval = 30, transport: Transport? = nil, sleep: Sleeper? = nil) {
+         timeout: TimeInterval = 30, maximumAttempts: Int = 3, maximumOutputTokens: Int = 8192, transport: Transport? = nil, sleep: Sleeper? = nil) {
         self.apiKey = apiKey
         self.baseURL = baseURL
         self.model = model
         self.timeout = timeout
+        self.maximumAttempts = min(3, max(1, maximumAttempts))
+        self.maximumOutputTokens = min(8192, max(256, maximumOutputTokens))
         self.transport = transport ?? { try await Self.send($0) }
         self.sleep = sleep ?? { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
     }
@@ -35,7 +39,7 @@ struct DeepSeekProvider: AIProvider {
         http.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         http.setValue("application/json", forHTTPHeaderField: "Content-Type")
         http.httpBody = try JSONSerialization.data(withJSONObject: [
-            "model": model, "stream": false, "max_tokens": 8192,
+            "model": model, "stream": false, "max_tokens": maximumOutputTokens,
             "thinking": ["type": "disabled"], "response_format": ["type": "json_object"],
             "messages": [
                 ["role": "system", "content": try AIResources.systemPrompt()],
@@ -43,7 +47,7 @@ struct DeepSeekProvider: AIProvider {
             ]
         ])
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        for attempt in 0..<3 {
+        for attempt in 0..<maximumAttempts {
             try Task.checkCancellation()
             let remaining = deadline - ProcessInfo.processInfo.systemUptime
             guard remaining > 0 else { throw AIProviderError.timedOut }
@@ -61,7 +65,7 @@ struct DeepSeekProvider: AIProvider {
             } catch is CancellationError { throw CancellationError() }
             catch let error as URLError {
                 if Task.isCancelled || error.code == .cancelled { throw CancellationError() }
-                if attempt < 2 && [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(error.code) {
+                if attempt + 1 < maximumAttempts && [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(error.code) {
                     try await backoff(attempt: attempt, retryAfter: nil, deadline: deadline)
                     continue
                 }
@@ -80,7 +84,7 @@ struct DeepSeekProvider: AIProvider {
             case 401: throw AIProviderError.unauthorized
             case 403: throw AIProviderError.forbidden
             case 408, 429, 500...599:
-                guard attempt < 2 else {
+                guard attempt + 1 < maximumAttempts else {
                     if response.statusCode == 429 { throw AIProviderError.rateLimited }
                     if response.statusCode == 408 { throw AIProviderError.timedOut }
                     throw AIProviderError.serverUnavailable(response.statusCode)
@@ -99,7 +103,7 @@ struct DeepSeekProvider: AIProvider {
         try await sleep(delay)
     }
 
-    private static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil

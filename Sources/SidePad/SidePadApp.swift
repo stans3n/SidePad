@@ -39,8 +39,13 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         menu.addItem(editItem)
         NSApp.mainMenu = menu
         let isDemo = Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") as? Bool == true
+        // Optional per-demo appearance supports visual QA without changing macOS settings.
+        if isDemo, let appearance = Bundle.main.object(forInfoDictionaryKey: "SidePadDemoAppearance") as? String {
+            NSApp.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+        }
         let controller = isDemo ? ThreadsDemo.makeController() : PanelController()
         self.controller = controller
+        controller.attachments.cleanupIfDue()
         monitor = EdgeTriggerMonitor(controller: controller)
         monitor?.start()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -120,7 +125,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 650),
                                   styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             window.title = "Side Pad Settings"
-            window.contentView = NSHostingView(rootView: SettingsView(store: controller.store, aiSettings: controller.aiSettings))
+            window.contentView = NSHostingView(rootView: SettingsView(store: controller.store, aiSettings: controller.aiSettings, attachments: controller.attachments))
             window.center()
             settingsWindow = window
         }

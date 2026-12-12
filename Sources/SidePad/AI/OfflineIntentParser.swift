@@ -1,13 +1,21 @@
 import Foundation
 
+/// Only the selected/explicitly named projects and their parent names enter an AI request.
 struct IntentInputContext: Codable, Sendable {
     struct ThreadReference: Codable, Sendable {
         var id: UUID; var title: String; var parentID: UUID?
-        enum CodingKeys: String, CodingKey { case id, title, parentID = "parent_id" }
+        var currentState: String?; var nextAction: String?; var blockers: String?; var recentProgress: [String]?
+        enum CodingKeys: String, CodingKey {
+            case id, title, parentID = "parent_id", currentState = "current_state", nextAction = "next_action", blockers
+            case recentProgress = "recent_progress"
+        }
     }
     struct TaskReference: Codable, Sendable {
         var id: UUID; var title: String; var threadID: UUID?; var parentTaskID: UUID?
-        enum CodingKeys: String, CodingKey { case id, title, threadID = "thread_id", parentTaskID = "parent_task_id" }
+        var isCompleted: Bool; var completedAt: String?
+        enum CodingKeys: String, CodingKey {
+            case id, title, threadID = "thread_id", parentTaskID = "parent_task_id", isCompleted = "is_completed", completedAt = "completed_at"
+        }
     }
     var localDate: String
     var timeZone: String
@@ -17,17 +25,67 @@ struct IntentInputContext: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case localDate = "local_date", timeZone = "timezone", selectedThreadID = "selected_thread_id", threads, tasks
     }
-    init(threads: [ThreadRecord], tasks: [TaskItem], selectedThreadID: UUID?, now: Date, timeZone: TimeZone) throws {
-        guard threads.count <= 200 else { throw IntentError.invalid("Threads 超过 200 项。请使用手动编辑；此原型限制 AI 上下文大小。") }
+    @MainActor init(threads: [ThreadRecord], tasks: [TaskItem], selectedThreadID: UUID?, now: Date, timeZone: TimeZone, input: String = "") throws {
         self.localDate = IntentValidator.localDate(now, timeZone: timeZone); self.timeZone = timeZone.identifier
         self.selectedThreadID = selectedThreadID
-        self.threads = threads.map { ThreadReference(id: $0.id, title: $0.title, parentID: $0.parentID) }
-        // Tasks outside the selected Thread are unnecessary for creating Thread-level actions.
-        let relevantTasks = tasks.filter { $0.threadID == selectedThreadID && !$0.isCompleted }
-        guard relevantTasks.count <= 100 else { throw IntentError.invalid("当前 Thread 任务过多，请使用手动添加或选择更具体的子 Thread。") }
-        self.tasks = relevantTasks.map { TaskReference(id: $0.id, title: $0.title, threadID: $0.threadID, parentTaskID: $0.parentTaskID) }
+        try ThreadStore.validateHierarchy(threads)
+        try WorkspaceStore.validateTasks(tasks)
+        var scopes = Set(threads.filter { !$0.title.isEmpty && input.localizedCaseInsensitiveContains($0.title) }.map(\.id))
+        if let selectedThreadID { scopes.insert(selectedThreadID) }
+        let byID = Dictionary(uniqueKeysWithValues: threads.map { ($0.id, $0) })
+        var hierarchy = scopes
+        for id in scopes {
+            var parent = byID[id]?.parentID
+            while let id = parent { hierarchy.insert(id); parent = byID[id]?.parentID }
+        }
+        // With no project selected, names permit association/clarification without disclosing project prose.
+        let candidates = hierarchy.isEmpty ? Array(threads.sorted { $0.id.uuidString < $1.id.uuidString }.prefix(50)) : threads.filter { hierarchy.contains($0.id) }
+        guard candidates.count <= 50 else { throw IntentError.invalid("Too many matching projects. Select a more specific Thread.") }
+        self.threads = candidates.map { item in
+            let detailed = scopes.contains(item.id)
+            return ThreadReference(id: item.id, title: String(item.title.prefix(160)), parentID: item.parentID,
+                currentState: detailed ? String(item.currentState.prefix(600)) : nil,
+                nextAction: detailed ? String(item.nextAction.prefix(600)) : nil,
+                blockers: detailed ? String(item.blockers.prefix(600)) : nil,
+                recentProgress: detailed ? item.progressEvents.sorted { $0.timestamp > $1.timestamp }.prefix(3).map { String($0.summary.prefix(240)) } : nil)
+        }
+        let relevant = tasks.filter { $0.threadID.map(scopes.contains) ?? (selectedThreadID == nil && scopes.isEmpty) }
+        let incomplete = relevant.filter { !$0.isCompleted }.sorted { ($0.sortOrder, $0.id.uuidString) < ($1.sortOrder, $1.id.uuidString) }
+        guard incomplete.count <= 80 else { throw IntentError.invalid("This scope has over 80 open tasks. Select a smaller Thread or edit manually.") }
+        var completionDates: [UUID: Date] = [:]
+        func rememberCompletion(_ event: ProgressEvent) {
+            guard let id = event.taskID, event.taskCompleted == true,
+                  event.source == .taskChange || event.summary == "Task completed" else { return }
+            completionDates[id] = max(completionDates[id] ?? .distantPast, event.timestamp)
+        }
+        for task in relevant { for event in task.progressEvents ?? [] { rememberCompletion(event) } }
+        for thread in threads where scopes.contains(thread.id) {
+            for event in thread.progressEvents { rememberCompletion(event) }
+        }
+        func completion(_ task: TaskItem) -> Date? { completionDates[task.id] }
+        let completed = relevant.filter(\.isCompleted).sorted {
+            if completion($0) != completion($1) { return (completion($0) ?? .distantPast) > (completion($1) ?? .distantPast) }
+            return ($0.sortOrder, $0.id.uuidString) < ($1.sortOrder, $1.id.uuidString)
+        }.prefix(20)
+        var included = incomplete + completed
+        // Never send a child whose parent is an unexplained identifier.
+        let tasksByID = Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
+        var ids = Set(included.map(\.id))
+        for task in included {
+            var parent = task.parentTaskID
+            while let id = parent, let record = tasksByID[id], ids.insert(id).inserted {
+                included.append(record); parent = record.parentTaskID
+            }
+        }
+        guard included.count <= 120 else { throw IntentError.invalid("Task hierarchy exceeds the AI context limit.") }
+        self.tasks = included.map { TaskReference(id: $0.id, title: String($0.title.prefix(240)), threadID: $0.threadID,
+            parentTaskID: $0.parentTaskID, isCompleted: $0.isCompleted, completedAt: completion($0).map(ProgressTimestamp.format)) }
     }
-    func json() throws -> String { String(decoding: try JSONEncoder().encode(self), as: UTF8.self) }
+    func json() throws -> String {
+        let data = try JSONEncoder().encode(self)
+        guard data.count <= 32_768 else { throw IntentError.invalid("Project context exceeds 32 KiB. Select a smaller Thread.") }
+        return String(decoding: data, as: UTF8.self)
+    }
 }
 
 /// Intentionally handles explicit simple capture only; complex language stays with a provider or manual UI.

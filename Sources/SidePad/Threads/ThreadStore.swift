@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CryptoKit
 
 enum ThreadStoreError: LocalizedError {
     case invalidHierarchy(String)
@@ -87,6 +88,7 @@ final class ThreadStore: ObservableObject {
                 return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
             }
             try Self.validateHierarchy(records)
+            try validateReloadedEvidence(records)
             documents = loaded
             snapshot = disk
             threads = records
@@ -106,6 +108,49 @@ final class ThreadStore: ObservableObject {
         try commit(records)
     }
 
+    /// Save a deliberate recovery point entirely locally. Optional context fields are only
+    /// changed when supplied; the legacy Resume Point is never rewritten or relabelled.
+    @discardableResult
+    func addCheckpoint(threadID: UUID, note: String, nextAction: String? = nil,
+                       currentState: String? = nil, blockers: String? = nil,
+                       resources: [String] = [], relatedTaskIDs: [UUID] = [],
+                       expectedThread: ThreadRecord? = nil, checkpointID: UUID = UUID(),
+                       now: Date = Date()) throws -> ThreadCheckpoint {
+        try verifyUnchanged()
+        guard var thread = threads.first(where: { $0.id == threadID }) else {
+            throw ThreadStoreError.invalidFile("The project no longer exists. Reload before saving a checkpoint.")
+        }
+        if let saved = threads.lazy.flatMap(\.checkpoints).first(where: { $0.id == checkpointID }) {
+            guard thread.checkpoints.contains(where: { $0.id == checkpointID }), saved.origin == .manual,
+                  saved.threadID == threadID, saved.note == note, saved.resources == resources,
+                  saved.relatedTaskIDs == relatedTaskIDs,
+                  nextAction == nil || nextAction == saved.snapshot?.nextAction,
+                  currentState == nil || currentState == saved.snapshot?.currentState,
+                  blockers == nil || blockers == saved.snapshot?.blockers else {
+                throw ThreadStoreError.invalidFile("This checkpoint ID already belongs to different saved evidence.")
+            }
+            return saved
+        }
+        guard thread.status != .archived else {
+            throw ThreadStoreError.invalidFile("Reopen this project before adding a checkpoint.")
+        }
+        if let expectedThread, expectedThread != thread {
+            throw ThreadStoreError.externalChange
+        }
+        if let nextAction { thread.nextAction = nextAction }
+        if let currentState { thread.currentState = currentState }
+        if let blockers { thread.blockers = blockers }
+        let checkpoint = ThreadCheckpoint(id: checkpointID, threadID: threadID, createdAt: now,
+            note: note, snapshot: ProgressSnapshot(thread: thread), relatedTaskIDs: relatedTaskIDs,
+            resources: resources, origin: .manual)
+        try ThreadCheckpoint.validate([checkpoint])
+        thread.checkpoints.append(checkpoint)
+        thread.updatedAt = checkpoint.createdAt
+        thread.lastActivity = checkpoint.createdAt
+        try save(thread)
+        return checkpoint
+    }
+
     /// Check persisted evidence without changing the loaded model or writing any files.
     func verifyUnchanged() throws {
         guard !isReadOnly else { throw ThreadStoreError.readOnly(errorMessage ?? "Fix the Markdown files and reload.") }
@@ -113,10 +158,11 @@ final class ThreadStore: ObservableObject {
     }
 
     /// Replace the collection, including removals used to undo an earlier creation batch.
-    func commit(_ records: [ThreadRecord]) throws {
+    func commit(_ records: [ThreadRecord], allowActivityRemoval: Bool = false) throws {
         do {
             try verifyUnchanged()
             try Self.validateHierarchy(records)
+            try validateExistingEvidence(records, allowActivityRemoval: allowActivityRemoval)
             var desired: [URL: Data] = [:]
             var loaded: [UUID: Loaded] = [:]
             for record in records {
@@ -140,6 +186,14 @@ final class ThreadStore: ObservableObject {
                 guard snapshot[url] != desired[url] else { return nil }
                 return Mutation(url: url, before: snapshot[url], after: desired[url])
             }
+            // Retain the original bytes before the first checkpoint schema upgrade. Reading
+            // old files and ordinary edits remain non-migrating; repeated saves reuse backups.
+            for (id, updated) in loaded {
+                if let original = documents[id], original.markdown.schemaVersion < updated.markdown.schemaVersion,
+                   let bytes = snapshot[original.url] {
+                    try backupBeforeMigration(id: id, version: original.markdown.schemaVersion, bytes: bytes)
+                }
+            }
             if !mutations.isEmpty { try apply(mutations) }
             documents = loaded
             snapshot = desired
@@ -155,6 +209,7 @@ final class ThreadStore: ObservableObject {
     static func validateHierarchy(_ records: [ThreadRecord]) throws {
         var byID: [UUID: ThreadRecord] = [:]
         var eventsByID: [UUID: ProgressEvent] = [:]
+        var checkpointsByID: [UUID: ThreadCheckpoint] = [:]
         for record in records {
             guard byID[record.id] == nil else { throw ThreadStoreError.invalidHierarchy("Duplicate Thread UUID: \(record.id)") }
             guard !record.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -165,6 +220,13 @@ final class ThreadStore: ObservableObject {
             }
             byID[record.id] = record
             try ProgressEvent.validate(record.progressEvents)
+            try ThreadCheckpoint.validate(record.checkpoints)
+            for checkpoint in record.checkpoints {
+                if let existing = checkpointsByID[checkpoint.id], existing != checkpoint {
+                    throw ThreadStoreError.invalidHierarchy("Conflicting copies of checkpoint UUID: \(checkpoint.id)")
+                }
+                checkpointsByID[checkpoint.id] = checkpoint
+            }
             for event in record.progressEvents {
                 if let existing = eventsByID[event.id], existing != event {
                     throw ThreadStoreError.invalidHierarchy("Conflicting copies of progress event UUID: \(event.id)")
@@ -183,6 +245,83 @@ final class ThreadStore: ObservableObject {
             }
             checked.formUnion(path)
         }
+    }
+
+    private func validateExistingEvidence(_ records: [ThreadRecord], allowActivityRemoval: Bool) throws {
+        let retained = Set(records.map(\.id))
+        for (id, loaded) in documents where !retained.contains(id) {
+            guard loaded.markdown.record.checkpoints.isEmpty,
+                  allowActivityRemoval || loaded.markdown.record.progressEvents.isEmpty else {
+                throw ThreadStoreError.invalidFile("A project with recorded history cannot be removed. Archive it instead.")
+            }
+        }
+        for record in records {
+            guard let previous = documents[record.id]?.markdown.record else { continue }
+            let events = Dictionary(uniqueKeysWithValues: previous.progressEvents.map { ($0.id, $0) })
+            for event in record.progressEvents {
+                if let original = events[event.id], original != event {
+                    throw ThreadStoreError.invalidFile("Recorded activity snapshots cannot be edited. Add a new update instead.")
+                }
+            }
+            if !allowActivityRemoval {
+                let retainedEvents = Set(record.progressEvents.map(\.id))
+                guard previous.progressEvents.allSatisfy({ retainedEvents.contains($0.id) }) else {
+                    throw ThreadStoreError.invalidFile("Recorded activity cannot be removed by a normal save. Add a new update instead.")
+                }
+            }
+            // Confirmed Intent Undo may remove its own activity batch, but deliberate checkpoints have
+            // no destructive restore/undo action and stay append-only in application writes.
+            let checkpoints = Dictionary(uniqueKeysWithValues: record.checkpoints.map { ($0.id, $0) })
+            for original in previous.checkpoints where checkpoints[original.id] != original {
+                throw ThreadStoreError.invalidFile("Saved checkpoints cannot be edited or removed. Add a new checkpoint instead.")
+            }
+        }
+    }
+
+    private func validateReloadedEvidence(_ records: [ThreadRecord]) throws {
+        let reloaded = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0) })
+        for (id, previous) in documents {
+            let old = previous.markdown.record
+            guard !old.progressEvents.isEmpty || !old.checkpoints.isEmpty else { continue }
+            let current = reloaded[id]
+            let events = Dictionary(uniqueKeysWithValues: (current?.progressEvents ?? []).map { ($0.id, $0) })
+            let checkpoints = Dictionary(uniqueKeysWithValues: (current?.checkpoints ?? []).map { ($0.id, $0) })
+            let historyChanged = old.progressEvents.contains { events[$0.id] != $0 }
+                || old.checkpoints.contains { checkpoints[$0.id] != $0 }
+            if historyChanged, let originalBytes = snapshot[previous.url] {
+                let recovery = try backupSnapshot(id: id, label: "history", bytes: originalBytes, folderName: ".history-recovery")
+                throw ThreadStoreError.invalidFile("Recorded history changed outside SidePad. The last valid project is retained; original Markdown is backed up at \(recovery.path). Restore that evidence before reloading. New current-state edits can be kept separately.")
+            }
+        }
+    }
+
+    private func backupBeforeMigration(id: UUID, version: Int, bytes: Data) throws {
+        _ = try backupSnapshot(id: id, label: "v\(version)", bytes: bytes, folderName: ".schema-backups")
+    }
+
+    @discardableResult
+    private func backupSnapshot(id: UUID, label: String, bytes: Data, folderName: String) throws -> URL {
+        let folder = directory.appendingPathComponent(folderName, isDirectory: true)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let properties = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard properties.isDirectory == true, properties.isSymbolicLink != true else {
+            throw ThreadStoreError.invalidFile("Recovery backups must be stored in a regular directory.")
+        }
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let destination = folder.appendingPathComponent("\(id.uuidString.lowercased())-\(label)-\(digest).md")
+        if fileManager.fileExists(atPath: destination.path) {
+            guard try currentData(at: destination) == bytes else {
+                throw ThreadStoreError.invalidFile("An existing migration backup does not match the source; no project was changed.")
+            }
+        } else {
+            // Exclusive publication prevents replacing a concurrently created backup.
+            let staging = folder.appendingPathComponent(".backup-" + UUID().uuidString)
+            defer { try? fileManager.removeItem(at: staging) }
+            try bytes.write(to: staging, options: .atomic)
+            try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+            try fileManager.linkItem(at: staging, to: destination)
+        }
+        return destination
     }
 
     private func readSnapshot() throws -> [URL: Data] {

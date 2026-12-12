@@ -53,6 +53,21 @@ enum HandoffMarkdown {
                 output += jsonBlock(children.map { ["id": $0.id.uuidString.lowercased(), "title": $0.title, "status": $0.status.rawValue] })
             }
         }
+        if let thread {
+            let checkpoints = thread.checkpoints.sorted { $0.createdAt < $1.createdAt }
+            output += "## Checkpoints\n\nShowing the latest \(min(20, checkpoints.count)) of \(checkpoints.count) deliberate recovery points. These snapshots do not replace the current state above.\n\n"
+            for checkpoint in checkpoints.suffix(20) {
+                output += "### \(timestamp(checkpoint.createdAt))\n\nCheckpoint: \(checkpoint.id.uuidString.lowercased()) · \(checkpoint.origin.rawValue)\n\n"
+                output += fenced(checkpoint.note) + "\n"
+                output += jsonBlock(["thread_id": checkpoint.threadID.uuidString.lowercased(),
+                    "related_task_ids": checkpoint.relatedTaskIDs.map { $0.uuidString.lowercased() },
+                    "resources": checkpoint.resources])
+                if let snapshot = checkpoint.snapshot {
+                    output += jsonBlock(["current_state": snapshot.currentState, "next_action": snapshot.nextAction,
+                        "blockers": snapshot.blockers, "resume_point": snapshot.resumePoint])
+                }
+            }
+        }
         output += "## Tasks — saved state\n\n"
         let taskData: [[String: Any]] = relatedTasks.sorted { $0.sortOrder < $1.sortOrder }.map {
             ["id": $0.id.uuidString.lowercased(), "title": $0.title, "completed": $0.isCompleted,

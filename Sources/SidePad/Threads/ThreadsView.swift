@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class ThreadsViewState: ObservableObject {
     @Published var search = ""
+    @Published var treeExpanded = false
     @Published var expandedIDs = Set<UUID>()
     @Published var captureText = ""
     var submittedCaptureText: String?
@@ -36,6 +37,11 @@ final class ThreadsViewState: ObservableObject {
         if ProgressSnapshot(thread: draft) != ProgressSnapshot(thread: current) {
             draft.progressEvents.append(ProgressEvent(timestamp: draft.updatedAt,
                 summary: "Context updated", source: .manual, snapshot: ProgressSnapshot(thread: draft)))
+        }
+        if draft.status != current.status {
+            draft.progressEvents.append(ProgressEvent(timestamp: draft.updatedAt,
+                summary: "Thread status changed to \(draft.status.rawValue)", source: .manual,
+                snapshot: ProgressSnapshot(thread: draft)))
         }
         try store.save(draft)
         discard(id)
@@ -167,9 +173,21 @@ struct ThreadsView: View {
     @ObservedObject var workspace: WorkspaceStore
     @ObservedObject var threads: ThreadStore
     @ObservedObject var settings: AISettingsStore
+    @ObservedObject var attachments: AttachmentStore
     @ObservedObject var coordinator: ThreadsCoordinator
     @ObservedObject var viewState: ThreadsViewState
     @State private var sheet: ThreadsSheet?
+    @State private var captureFocusToken = 0
+    @StateObject private var pins: ProjectPinsStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    init(workspace: WorkspaceStore, threads: ThreadStore, settings: AISettingsStore,
+         attachments: AttachmentStore, coordinator: ThreadsCoordinator, viewState: ThreadsViewState) {
+        self.workspace = workspace; self.threads = threads; self.settings = settings
+        self.attachments = attachments; self.coordinator = coordinator; self.viewState = viewState
+        _pins = StateObject(wrappedValue: ProjectPinsStore(library: threads.directory))
+    }
 
     private var selectedThread: ThreadRecord? {
         guard let id = coordinator.selectedThreadID else { return nil }
@@ -182,10 +200,9 @@ struct ThreadsView: View {
     var body: some View {
         VStack(spacing: 0) {
             navigation
-            Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let thread = selectedThread {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let thread = selectedThread, !viewState.treeExpanded {
                         ThreadDetailView(thread: thread, workspace: workspace, threads: threads,
                             coordinator: coordinator, viewState: viewState,
                             addTask: { sheet = .createTask(thread.id, nil) },
@@ -194,119 +211,218 @@ struct ThreadsView: View {
                             openTaskHistory: { sheet = .taskProgress($0) },
                             linkTask: { sheet = .linkTask(thread.id) },
                             addChild: { sheet = .createThread(thread.id) })
+                            .id(thread.id)
+                            .transition(.opacity)
+                    } else if viewState.treeExpanded {
+                        projectBrowser
+                            .transition(.opacity)
                     } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(threads.threads.isEmpty ? "Keep the thread of your work." : "Select a Thread to continue.")
-                                .font(.headline)
-                            Text("Project context stays in Markdown. Tasks also appear in Today, Inbox and Completed.")
-                                .font(.callout).foregroundStyle(.secondary)
-                            Button("Create Thread…") { sheet = .createThread(nil) }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 12)
+                        projectsLanding
+                            .transition(.opacity)
                     }
                 }
-                .padding(12)
+                .padding(.horizontal, MemoryStyle.gutter).padding(.top, 4).padding(.bottom, MemoryStyle.sectionGap)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Divider()
             quickCapture
         }
-        .background(.ultraThinMaterial)
+        .background {
+            if reduceTransparency { Color(nsColor: .windowBackgroundColor) }
+            else { Color.clear }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9), value: coordinator.selectedThreadID)
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9), value: viewState.treeExpanded)
         .sheet(item: $sheet) { sheetContent($0) }
         .onAppear {
-            if coordinator.selectedThreadID == nil { coordinator.selectedThreadID = threads.threads.first?.id }
+            settings.refreshCredentialStatus()
+            pins.seedIfNeeded(from: threads.threads)
+        }
+        .onChange(of: threads.threads.map(\.id)) { _, _ in
+            pins.reconcile(with: threads.threads)
+            pins.seedIfNeeded(from: threads.threads)
+        }
+        .onExitCommand {
+            if !viewState.search.isEmpty { viewState.search = "" }
+            else { viewState.treeExpanded = false; coordinator.selectedThreadID = nil }
         }
     }
 
     private var navigation: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 4) {
+            if selectedThread != nil || viewState.treeExpanded {
+                Button {
+                    coordinator.selectedThreadID = nil
+                    viewState.treeExpanded = false
+                    viewState.search = ""
+                } label: {
+                    Label("Projects", systemImage: "chevron.left")
+                        .font(MemoryStyle.body.weight(.medium)).padding(.horizontal, 8).frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(MemoryRowButtonStyle())
+                .keyboardShortcut("[", modifiers: .command)
+                .accessibilityLabel("Back to Projects")
+            } else {
+                Text("Projects").font(MemoryStyle.heading).padding(.leading, 8)
+            }
+            Spacer(minLength: 0)
+            Menu {
+                Button("New Project…") { sheet = .createThread(nil) }
+                if let selectedThread {
+                    Button("New Child Thread…") { sheet = .createThread(selectedThread.id) }
+                    Button("New Task…") { sheet = .createTask(selectedThread.id, nil) }
+                    Button("Rename Project…") { sheet = .rename(selectedThread.id) }
+                    pinActions(selectedThread)
+                }
+                Button("New Inbox Task…") { sheet = .createTask(nil, nil) }
+                Divider()
+                Button("Reload Markdown") {
+                    perform { try threads.reload(); viewState.feedback = "Markdown reloaded; local drafts are retained." }
+                }
+            } label: { Image(systemName: "plus").frame(width: 36, height: 36).contentShape(Rectangle()) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .help("Create and manage projects").accessibilityLabel("Create and manage projects")
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+    }
+
+    private var projectsLanding: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if threads.threads.isEmpty {
+                Text("Keep the thread of your work.").font(.headline).padding(.top, 18)
+                Text("Save where you stopped. Know where to begin.")
+                    .font(MemoryStyle.body).foregroundStyle(.secondary)
+                Button("Create Project…") { sheet = .createThread(nil) }
+                    .padding(.vertical, 8)
+            } else {
+                let pinned = pins.projects(in: threads.threads)
+                if pinned.isEmpty {
+                    Text("Pin the projects you want to come back to.")
+                        .font(MemoryStyle.body).foregroundStyle(.secondary).padding(.vertical, 20)
+                }
+                ForEach(pinned) { thread in
+                    projectRow(thread)
+                        .contextMenu {
+                            pinActions(thread)
+                            Button("Rename…") { sheet = .rename(thread.id) }
+                            Button("Open Markdown") { openMarkdown(thread.id) }
+                        }
+                }
+            }
+            Button {
+                viewState.treeExpanded = true
+                viewState.search = ""
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").frame(width: 18)
+                    Text("All Projects")
+                    Spacer()
+                    Text("\(threads.threads.count)").foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(MemoryStyle.metadata)
+                }
+                .font(MemoryStyle.body).foregroundStyle(.secondary)
+                .padding(.horizontal, MemoryStyle.rowInset).frame(minHeight: 40).contentShape(Rectangle())
+            }
+            .buttonStyle(MemoryRowButtonStyle()).padding(.top, 8)
+        }
+    }
+
+    private func projectRow(_ thread: ThreadRecord) -> some View {
+        Button { openProject(thread.id) } label: {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "folder").font(.title3).foregroundStyle(.secondary)
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(viewState.value(for: thread).title).font(MemoryStyle.heading).lineLimit(1)
+                    Text("Next: " + ProjectResumeProjection.next(thread: thread, tasks: workspace.tasks).text)
+                        .font(MemoryStyle.body).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.right").font(MemoryStyle.metadata.weight(.medium)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, MemoryStyle.rowInset).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(MemoryRowButtonStyle())
+        .accessibilityLabel("Open \(thread.title). Next: \(ProjectResumeProjection.next(thread: thread, tasks: workspace.tasks).text)")
+    }
+
+    private var projectBrowser: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search Threads", text: $viewState.search).textFieldStyle(.plain)
-                    .accessibilityLabel("Search Threads")
-                Button {
-                    perform { try threads.reload(); viewState.feedback = "Markdown reloaded; local drafts are retained." }
-                } label: { Image(systemName: "arrow.clockwise").frame(width: 24, height: 24) }
-                    .buttonStyle(.plain).help("Reload Markdown files; keep local drafts")
-                    .accessibilityLabel("Reload Markdown files")
-                Menu {
-                    Button("New Thread…") { sheet = .createThread(nil) }
-                    if let selectedThread {
-                        Button("New Child Thread…") { sheet = .createThread(selectedThread.id) }
-                        Button("New Task…") { sheet = .createTask(selectedThread.id, nil) }
-                    }
-                    Button("New Inbox Task…") { sheet = .createTask(nil, nil) }
-                } label: { Image(systemName: "plus").frame(width: 24, height: 24) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .help("Create a Thread or task").accessibilityLabel("Create a Thread or task")
-            }
-            if !threads.threads.isEmpty || !viewState.drafts.isEmpty {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(rows) { row in treeRow(row) }
-                        ForEach(viewState.drafts.values.filter { draft in !threads.threads.contains { $0.id == draft.id } }
-                            .sorted { $0.title < $1.title }) { draft in
-                            Button { coordinator.selectedThreadID = draft.id } label: {
-                                Label("\(draft.title) — local draft", systemImage: "pencil")
-                                    .font(.caption).foregroundStyle(.secondary).padding(.vertical, 6)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if rows.isEmpty { Text("No matching Threads").foregroundStyle(.secondary).padding(.vertical, 6) }
-                    }
+                TextField("Search all projects", text: $viewState.search).textFieldStyle(.plain)
+                    .accessibilityLabel("Search all projects, including archived")
+                if !viewState.search.isEmpty {
+                    Button { viewState.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Clear project search")
                 }
-                .frame(maxHeight: 155)
+            }
+            .padding(10).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+            Text("Choose up to two pins. Archived projects stay available here.")
+                .font(MemoryStyle.secondary).foregroundStyle(.secondary)
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(rows) { row in treeRow(row) }
+                ForEach(viewState.drafts.values.filter { draft in !threads.threads.contains { $0.id == draft.id } }
+                    .sorted { $0.title < $1.title }) { draft in
+                    Button { openProject(draft.id) } label: {
+                        Label("\(draft.title) — local draft", systemImage: "pencil")
+                            .font(MemoryStyle.secondary).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(MemoryRowButtonStyle())
+                }
+                if rows.isEmpty { Text("No matching projects").foregroundStyle(.secondary).padding(.vertical, 12) }
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
     }
 
     private func treeRow(_ row: ThreadTreeRow) -> some View {
-        HStack(spacing: 4) {
-            Button {
-                if !viewState.expandedIDs.insert(row.id).inserted { viewState.expandedIDs.remove(row.id) }
-            } label: {
-                Image(systemName: viewState.expandedIDs.contains(row.id) ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 9, weight: .semibold)).frame(width: 18, height: 28)
+        HStack(spacing: 0) {
+            if row.hasChildren && viewState.search.isEmpty {
+                Button {
+                    if !viewState.expandedIDs.insert(row.id).inserted { viewState.expandedIDs.remove(row.id) }
+                } label: {
+                    Image(systemName: viewState.expandedIDs.contains(row.id) ? "chevron.down" : "chevron.right")
+                        .font(MemoryStyle.metadata.weight(.medium)).frame(width: 36, height: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(MemoryRowButtonStyle())
+                .accessibilityLabel("\(viewState.expandedIDs.contains(row.id) ? "Collapse" : "Expand") \(row.thread.title)")
             }
-            .buttonStyle(.plain).opacity(row.hasChildren && viewState.search.isEmpty ? 1 : 0)
-            .disabled(!row.hasChildren || !viewState.search.isEmpty)
-            .accessibilityLabel("\(viewState.expandedIDs.contains(row.id) ? "Collapse" : "Expand") \(row.thread.title)")
-            Button {
-                coordinator.selectedThreadID = row.id
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: statusSymbol(row.thread.status)).font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 1) {
+            Button { openProject(row.id) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: statusSymbol(row.thread.status)).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(viewState.value(for: row.thread).title).lineLimit(1)
-                        if row.depth > 3 || !viewState.search.isEmpty {
-                            Text(row.breadcrumb).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+                        if row.thread.status == .archived || !viewState.search.isEmpty {
+                            Text(row.thread.status == .archived ? "Archived" : row.breadcrumb)
+                                .font(MemoryStyle.metadata).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                     if viewState.isDirty(row.id) { Circle().fill(Color.accentColor).frame(width: 4, height: 4) }
                     Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(MemoryStyle.metadata).foregroundStyle(.tertiary)
                 }
-                .frame(minHeight: 28).contentShape(Rectangle())
+                .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .help(row.breadcrumb)
+            .buttonStyle(MemoryRowButtonStyle()).help(row.breadcrumb)
+            Menu { pinActions(row.thread) } label: {
+                Image(systemName: pins.contains(row.id) ? "pin.fill" : "pin")
+                    .font(MemoryStyle.secondary).foregroundStyle(pins.contains(row.id) ? Color.accentColor : Color.secondary)
+                    .frame(width: 36, height: 40).contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            .accessibilityLabel("Pin options for \(row.thread.title)")
         }
-        .padding(.leading, CGFloat(min(row.depth, 3)) * 12)
-        .padding(.trailing, 5)
-        .background(coordinator.selectedThreadID == row.id ? Color.accentColor.opacity(0.13) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 5))
+        .padding(.leading, CGFloat(min(row.depth, 3)) * 10)
         .contextMenu {
+            pinActions(row.thread)
             Button("New Child Thread…") { sheet = .createThread(row.id) }
             Button("Rename…") { sheet = .rename(row.id) }
             Menu("Move to") {
                 Button("Top Level") { change(row.thread) { $0.parentID = nil } }
                 let excluded = ThreadTreeProjection.descendants(of: row.id, in: threads.threads)
                 ForEach(threads.threads.filter { !excluded.contains($0.id) }) { parent in
-                    Button(ThreadTreeProjection.path(to: parent.id, in: threads.threads)) {
-                        change(row.thread) { $0.parentID = parent.id }
-                    }
+                    Button(ThreadTreeProjection.path(to: parent.id, in: threads.threads)) { change(row.thread) { $0.parentID = parent.id } }
                 }
             }
             Menu("Status") {
@@ -318,65 +434,80 @@ struct ThreadsView: View {
         }
     }
 
+    @ViewBuilder private func pinActions(_ thread: ThreadRecord) -> some View {
+        if pins.contains(thread.id) {
+            Button("Unpin Project") { pins.unpin(thread.id) }
+            if pins.ids.first != thread.id { Button("Move Pin First") { pins.moveFirst(thread.id) } }
+            if pins.ids.last != thread.id { Button("Move Pin Last") { pins.moveLast(thread.id) } }
+        } else {
+            Button("Pin Project") { pins.pin(thread.id) }.disabled(pins.ids.count >= 2)
+            if pins.ids.count >= 2 { Text("Unpin a project to make room") }
+        }
+    }
+
+    private func openProject(_ id: UUID) {
+        coordinator.selectedThreadID = id
+        viewState.treeExpanded = false
+    }
+
     private var quickCapture: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Text("Quick Capture").font(.caption.weight(.semibold))
-                Spacer()
-                Picker("Provider", selection: $settings.provider) {
-                    ForEach(AIProviderKind.allCases) { provider in Text(provider.title).tag(provider) }
-                }
-                .labelsHidden().pickerStyle(.menu).fixedSize().controlSize(.small)
-                .disabled(coordinator.isLoading)
-                .help("AI provider; API key and CLI settings are in Settings > AI Providers")
-            }
-            TextField("添加任务、创建项目，或者描述下一步要做什么…", text: $viewState.captureText, axis: .vertical)
-                .textFieldStyle(.roundedBorder).lineLimit(2...4)
-                .accessibilityLabel("Quick Capture request")
-                .disabled(coordinator.isLoading)
-            if let error = viewState.errorMessage ?? coordinator.errorMessage ?? threads.errorMessage {
-                Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
-            } else if let feedback = viewState.feedback ?? coordinator.feedback {
-                Text(feedback).font(.caption).foregroundStyle(.secondary)
-            }
-            if coordinator.pendingPlan != nil {
+            if let plan = coordinator.pendingPlan {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("Review proposed changes").font(.caption.weight(.semibold))
-                    ScrollView { Text(coordinator.pendingSummary).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                        .frame(maxHeight: 110)
+                    Text("Review proposed changes").font(MemoryStyle.secondary.weight(.medium))
+                    ScrollView {
+                        IntentPlanPreviewView(plan: plan, items: coordinator.pendingPreview)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 200)
                     HStack {
-                        Button("Discard") { coordinator.discardPending(); viewState.submittedCaptureText = nil }
+                        Button("Discard") {
+                            coordinator.discardPending(); viewState.submittedCaptureText = nil; captureFocusToken += 1
+                        }
                         Spacer()
                         Button("Apply Changes") {
-                            perform { try coordinator.confirmPending(); clearSubmittedCapture() }
+                            perform {
+                                try coordinator.confirmPending()
+                                attachments.markSubmitted()
+                                clearSubmittedCapture()
+                                captureFocusToken += 1
+                            }
                         }
-                            .disabled(coordinator.pendingPlan?.needsClarification == true)
+                        .disabled(plan.needsClarification)
                     }
                     .controlSize(.small)
                 }
-                .padding(8).background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+                .padding(8).background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
             }
-            HStack(spacing: 8) {
-                if coordinator.isLoading {
-                    ProgressView().controlSize(.small)
-                    Text("Interpreting…").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Cancel") { coordinator.cancel() }
-                } else {
-                    Menu("Manual") {
-                        Button("New Thread…") { sheet = .createThread(nil) }
-                        Button("New Task…") { sheet = .createTask(coordinator.selectedThreadID, nil) }
+            if let error = viewState.errorMessage ?? coordinator.errorMessage ?? attachments.errorMessage ?? threads.errorMessage ?? workspace.taskError {
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "exclamationmark.circle")
+                    Text(error).textSelection(.enabled).lineLimit(4).help(error)
+                    Spacer(minLength: 0)
+                    if attachments.errorMessage != nil {
+                        Button { attachments.clearError() } label: { Image(systemName: "xmark").font(.system(size: 9)) }
+                            .buttonStyle(.plain).accessibilityLabel("Dismiss attachment error")
                     }
-                    if coordinator.canUndo { Button("Undo") { perform { try coordinator.undo() } } }
-                    Spacer()
-                    Button("Capture", action: capture)
-                        .keyboardShortcut(.return, modifiers: [.command])
-                        .disabled(viewState.captureText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coordinator.pendingPlan != nil)
                 }
+                .font(MemoryStyle.secondary).foregroundStyle(.red)
+            } else if let feedback = viewState.feedback ?? coordinator.feedback {
+                Text(feedback).font(MemoryStyle.secondary).foregroundStyle(.secondary).lineLimit(2)
             }
-            .controlSize(.small)
+            CaptureComposerView(text: $viewState.captureText, settings: settings, attachments: attachments,
+                isLoading: coordinator.isLoading, hasPendingPlan: coordinator.pendingPlan != nil,
+                submit: capture, cancel: { coordinator.cancel() }, focusToken: captureFocusToken)
+            HStack(spacing: 8) {
+                Menu("Manual") {
+                    Button("New Thread…") { sheet = .createThread(nil) }
+                    Button("New Task…") { sheet = .createTask(coordinator.selectedThreadID, nil) }
+                }
+                .fixedSize()
+                Spacer()
+                if coordinator.canUndo { Button("Undo Last Batch") { perform { try coordinator.undo() } } }
+            }
+            .font(MemoryStyle.secondary).controlSize(.small)
         }
-        .padding(10)
+        .padding(.horizontal, MemoryStyle.gutter).padding(.vertical, 8)
     }
 
     @ViewBuilder private func sheetContent(_ sheet: ThreadsSheet) -> some View {
@@ -414,12 +545,22 @@ struct ThreadsView: View {
     }
 
     private func capture() {
+        guard settings.canUseAICapture, !coordinator.isLoading, coordinator.pendingPlan == nil,
+              !attachments.isImporting, !attachments.isCaptureActive else { return }
         viewState.errorMessage = nil
         viewState.feedback = nil
         let text = viewState.captureText
         viewState.submittedCaptureText = text
         Task {
-            if await coordinator.capture(text) { clearSubmittedCapture() }
+            do {
+                let contexts = try attachments.beginCapture()
+                defer { attachments.endCapture() }
+                let inputs = contexts.map { value in
+                    AIInputAttachment(name: value.name, type: value.kind, extraction: value.extraction,
+                        text: value.text, notice: value.notice + (value.truncated ? " Extracted text was truncated to the attachment budget." : ""))
+                }
+                if await coordinator.capture(text, attachments: inputs) { clearSubmittedCapture() }
+            } catch { viewState.errorMessage = error.localizedDescription }
         }
     }
     private func clearSubmittedCapture() {
@@ -466,60 +607,133 @@ private struct ThreadDetailView: View {
     let linkTask: () -> Void
     let addChild: () -> Void
     @State private var confirmDiscard = false
+    @State private var showContext = false
+    @State private var showTasks = false
+    @State private var showCompletedTasks = false
+    @State private var showHistory = false
+    @State private var showResources = false
+    @State private var showBlockers = false
+    @State private var showCheckpoint = false
+    @State private var editingNext = false
+    @State private var nextDraft = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var nextFocused: Bool
 
     private var draft: ThreadRecord { viewState.value(for: thread) }
     private var tasks: [TaskItem] { workspace.tasks.filter { $0.threadID == thread.id } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            VStack(alignment: .leading, spacing: 5) {
-                if thread.parentID != nil {
-                    Text(ThreadTreeProjection.path(to: thread.id, in: threads.threads))
-                        .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-                TextField("Thread title", text: binding(\.title), axis: .vertical)
-                    .font(.title3.weight(.semibold)).textFieldStyle(.plain).lineLimit(1...3)
-                HStack(spacing: 8) {
-                    Picker("Status", selection: binding(\.status)) {
-                        ForEach(ThreadStatus.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                    }
-                    .labelsHidden().controlSize(.small).fixedSize()
-                    Spacer()
-                    Button(action: addChild) { Image(systemName: "folder.badge.plus") }
-                        .help("New child Thread").accessibilityLabel("New child Thread")
-                    Button {
-                        if !NSWorkspace.shared.open(threads.fileURL(for: thread.id)) {
-                            viewState.errorMessage = "Set a default Markdown editor in Finder to open this file."
+        VStack(alignment: .leading, spacing: MemoryStyle.sectionGap) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(draft.title).font(MemoryStyle.title).fixedSize(horizontal: false, vertical: true)
+                    Menu {
+                        ForEach(ThreadStatus.allCases, id: \.self) { status in
+                            Button(status.rawValue.capitalized) {
+                                var changed = draft; changed.status = status
+                                viewState.update(changed, base: thread)
+                                perform { try viewState.save(thread.id, in: threads) }
+                            }
                         }
-                    } label: { Image(systemName: "doc.text") }
-                        .help("Open Markdown in your editor").accessibilityLabel("Open Thread Markdown")
+                    } label: {
+                        Text(draft.status.rawValue.capitalized).font(MemoryStyle.secondary).foregroundStyle(.secondary)
+                            .frame(minHeight: 24).contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Project status: \(draft.status.rawValue)")
                 }
-                .buttonStyle(.plain)
-                if viewState.isDirty(thread.id) { draftActions }
+                Spacer(minLength: 0)
+                ThreadMemoryActions(thread: thread, workspace: workspace, threads: threads,
+                                    coordinator: coordinator, viewState: viewState)
             }
-            ThreadMemoryActions(thread: thread, workspace: workspace, threads: threads,
-                                coordinator: coordinator, viewState: viewState)
-            contextField("Current State", keyPath: \.currentState, placeholder: "Where the work stands now")
-            contextField("Next Action", keyPath: \.nextAction, placeholder: "The next concrete step")
-            taskSection
-            contextField("Blockers", keyPath: \.blockers, placeholder: "What is blocking progress?")
-            contextField("Resume Point", keyPath: \.resumePoint, placeholder: "Where to pick up next time")
-            contextField("Summary", keyPath: \.summary, placeholder: "A short description of this Thread")
-            contextField("Notes", keyPath: \.notes, placeholder: "Notes and decisions", lines: 3...10)
-            if !draft.progressHistory.isEmpty {
-                contextField("Earlier Markdown Notes", keyPath: \.progressHistory,
-                             placeholder: "Unstructured progress notes", lines: 2...8)
-            }
-            contextField("Linked Resources", keyPath: \.linkedResources, placeholder: "URLs, file references, or Markdown links", lines: 2...6)
-            ForEach(resourceLinks, id: \.absoluteString) { url in
-                Link(destination: url) {
-                    Label(url.absoluteString, systemImage: "arrow.up.right")
-                        .font(.caption).lineLimit(1).truncationMode(.middle)
+            ProjectResumeTimeline(thread: thread, tasks: workspace.tasks,
+                showHistory: { showHistory.toggle() }, openTask: openTaskHistory,
+                setNext: { nextDraft = draft.nextAction; editingNext = true; nextFocused = true })
+            if editingNext {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("One concrete next step", text: $nextDraft, axis: .vertical)
+                        .textFieldStyle(.roundedBorder).lineLimit(1...4).focused($nextFocused)
+                        .accessibilityLabel("Next step")
+                        .task { await Task.yield(); nextFocused = true }
+                    HStack {
+                        Button("Cancel") { editingNext = false }.keyboardShortcut(.cancelAction)
+                        Spacer()
+                        Button("Save Next Step") {
+                            var changed = draft; changed.nextAction = nextDraft
+                            viewState.update(changed, base: thread)
+                            perform { try viewState.save(thread.id, in: threads); editingNext = false }
+                        }.keyboardShortcut("s", modifiers: .command)
+                    }.controlSize(.small)
                 }
-                .help(url.absoluteString)
             }
-            Text("Last activity: \(thread.lastActivity.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Button { showHistory.toggle() } label: {
+                    Label(showHistory ? "Hide History" : "History", systemImage: "clock.arrow.circlepath")
+                        .font(MemoryStyle.body).padding(.horizontal, 8).frame(minHeight: 36).contentShape(Rectangle())
+                }.buttonStyle(MemoryRowButtonStyle())
+                Spacer(minLength: 0)
+                Button { showCheckpoint.toggle() } label: {
+                    Label("Checkpoint", systemImage: "plus")
+                        .font(MemoryStyle.body).padding(.horizontal, 8).frame(minHeight: 36).contentShape(Rectangle())
+                }
+                .buttonStyle(MemoryRowButtonStyle())
+                .disabled(threads.isReadOnly || viewState.isDirty(thread.id))
+                .accessibilityLabel(showCheckpoint ? "Close checkpoint editor" : "Add checkpoint")
+            }
+            if showCheckpoint {
+                CheckpointEditor(thread: thread, tasks: tasks, threads: threads,
+                    onCancel: { showCheckpoint = false }, onSaved: {
+                        showCheckpoint = false; viewState.feedback = "Checkpoint saved."
+                    })
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            if showHistory {
+                ProjectHistoryView(thread: thread, tasks: tasks)
+                    .transition(.opacity)
+            }
+            if !draft.blockers.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                MemoryDisclosure("Blockers", symbol: "exclamationmark.circle", isExpanded: $showBlockers) {
+                    Text(draft.blockers).font(MemoryStyle.body).textSelection(.enabled)
+                }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                MemoryDisclosure("Tasks", symbol: "checklist", detail: "\(tasks.filter { !$0.isCompleted }.count) open", isExpanded: $showTasks) {
+                    taskSection
+                }
+                MemoryDisclosure("Project Context", symbol: "text.alignleft", isExpanded: $showContext) {
+                    projectContext
+                }
+                MemoryDisclosure("Resources", symbol: "link", isExpanded: $showResources) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if resourceLinks.isEmpty { Text("No linked resources yet.").font(MemoryStyle.secondary).foregroundStyle(.secondary) }
+                        ForEach(resourceLinks, id: \.absoluteString) { url in
+                            Button {
+                                if !NSWorkspace.shared.open(url) { viewState.errorMessage = "Could not open this resource. Check its location or update the link." }
+                            } label: {
+                                Label(url.isFileURL ? url.lastPathComponent : url.absoluteString, systemImage: url.isFileURL ? "doc" : "arrow.up.right")
+                                    .font(MemoryStyle.body).lineLimit(2).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
+                            }.buttonStyle(MemoryRowButtonStyle()).help(url.absoluteString)
+                        }
+                        contextField("Links", keyPath: \.linkedResources, placeholder: "A URL, file:/// path, or Markdown link", lines: 1...4)
+                        if viewState.isDirty(thread.id) { draftActions }
+                    }
+                }
+                Button(action: addChild) {
+                    Label("Add Child Thread", systemImage: "folder.badge.plus")
+                        .font(MemoryStyle.secondary).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(MemoryRowButtonStyle())
+            }
+            if viewState.isDirty(thread.id) && !showContext && !showResources { draftActions }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9), value: showHistory)
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9), value: showCheckpoint)
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9), value: taskRows.map(\.id))
+        .onExitCommand {
+            if showCheckpoint { showCheckpoint = false }
+            else if editingNext { editingNext = false }
+            else if showHistory { showHistory = false }
+            else if showContext || showTasks || showResources || showBlockers {
+                showContext = false; showTasks = false; showResources = false; showBlockers = false
+            } else { coordinator.selectedThreadID = nil }
         }
         .confirmationDialog("Discard this local draft and load the Markdown file?", isPresented: $confirmDiscard) {
             Button("Discard Draft and Reload", role: .destructive) {
@@ -529,10 +743,32 @@ private struct ThreadDetailView: View {
         }
     }
 
+    private var projectContext: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            contextField("Project title", keyPath: \.title, placeholder: "Project name", lines: 1...2)
+            contextField("Current State", keyPath: \.currentState, placeholder: "Where the work stands now")
+            contextField("Next Action", keyPath: \.nextAction, placeholder: "The next concrete step")
+            contextField("Blockers", keyPath: \.blockers, placeholder: "What is blocking progress?")
+            contextField("Legacy Resume Point", keyPath: \.resumePoint, placeholder: "Earlier saved recovery note")
+            Divider()
+            contextField("Summary", keyPath: \.summary, placeholder: "A short description of this Thread")
+            contextField("Notes", keyPath: \.notes, placeholder: "Notes and decisions", lines: 2...8)
+            if !draft.progressHistory.isEmpty {
+                contextField("Earlier Markdown Notes", keyPath: \.progressHistory,
+                             placeholder: "Unstructured progress notes", lines: 2...8)
+            }
+            Text("Notion · Not connected").font(MemoryStyle.secondary).foregroundStyle(.secondary)
+                .help("Local projects work offline. The sync adapter is prepared; connection setup is not available yet.")
+            Text("Last activity: \(thread.lastActivity.formatted(date: .abbreviated, time: .shortened))")
+                .font(MemoryStyle.metadata).foregroundStyle(.secondary)
+            if viewState.isDirty(thread.id) { draftActions }
+        }
+    }
+
     private var draftActions: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Unsaved draft").font(.caption).foregroundStyle(.secondary)
+                Text("Unsaved draft").font(MemoryStyle.secondary).foregroundStyle(.secondary)
                 Spacer()
                 Button("Reload…") { confirmDiscard = true }
                 Button("Save") { perform { try viewState.save(thread.id, in: threads) } }
@@ -541,7 +777,7 @@ private struct ThreadDetailView: View {
             .controlSize(.small)
             if viewState.hasConflict(thread) || viewState.errorMessage != nil {
                 Text("Your draft is retained. Reload to use the file version, or keep both versions as separate Threads.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(MemoryStyle.secondary).foregroundStyle(.secondary)
                 Button("Save Local Copy") {
                     perform { coordinator.selectedThreadID = try viewState.saveLocalCopy(thread.id, in: threads) }
                 }
@@ -553,8 +789,8 @@ private struct ThreadDetailView: View {
     private var taskSection: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text("Tasks").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text("\(tasks.filter { !$0.isCompleted }.count)").font(.caption2).foregroundStyle(.secondary)
+                Text("Tasks").font(MemoryStyle.secondary.weight(.medium)).foregroundStyle(.secondary)
+                Text("\(tasks.filter { !$0.isCompleted }.count)").font(MemoryStyle.metadata).foregroundStyle(.secondary)
                 Spacer()
                 Menu {
                     Button("Add Task…", action: addTask)
@@ -563,44 +799,51 @@ private struct ThreadDetailView: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden)
                     .accessibilityLabel("Add or link a task")
             }
-            if tasks.isEmpty { Button("Add a task…", action: addTask).buttonStyle(.plain).foregroundStyle(.secondary).padding(.vertical, 6) }
-            ForEach(taskRows, id: \.task.id) { row in
+            if taskRows.isEmpty {
+                Button(tasks.isEmpty ? "Add a task…" : "All tasks complete · Add next task…", action: addTask)
+                    .buttonStyle(.plain).font(MemoryStyle.secondary).foregroundStyle(.secondary).padding(.vertical, 6)
+            }
+            ForEach(taskRows) { row in
                 VStack(alignment: .leading, spacing: 0) {
                     TaskRow(task: row.task, store: workspace,
                             addSubtask: { addSubtask(row.task.id) }, editDetails: { editTask(row.task.id) },
                             openHistory: { openTaskHistory(row.task.id) })
+                    if let parentTitle = row.parentTitle, tasks.first(where: { $0.id == row.task.parentTaskID })?.isCompleted == true {
+                        Text("In \(parentTitle)").font(MemoryStyle.metadata).foregroundStyle(.secondary).padding(.leading, 32)
+                    }
                     if row.task.dueDate != nil || row.task.priority != nil || row.depth > 3 {
                         HStack(spacing: 8) {
                             if let due = row.task.dueDate { Text(due, format: .dateTime.day().month().year()) }
                             if let priority = row.task.priority { Text("Priority \(priority)") }
                             if row.depth > 3 { Text("Level \(row.depth + 1)") }
                         }
-                        .font(.caption2).foregroundStyle(.secondary).padding(.leading, 32)
+                        .font(MemoryStyle.metadata).foregroundStyle(.secondary).padding(.leading, 32)
                     }
                 }
                 .padding(.leading, CGFloat(min(row.depth, 3)) * 10)
             }
+            if tasks.contains(where: \.isCompleted) {
+                MemoryDisclosure("Completed", symbol: "checkmark.circle", isExpanded: $showCompletedTasks) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(ThreadOverviewProjection.orderedTasks(threadID: thread.id, tasks: tasks).filter(\.isCompleted)) { task in
+                            TaskRow(task: task, store: workspace,
+                                addSubtask: { addSubtask(task.id) }, editDetails: { editTask(task.id) },
+                                openHistory: { openTaskHistory(task.id) })
+                        }
+                    }
+                }
+            }
         }
     }
 
-    private var taskRows: [(task: TaskItem, depth: Int)] {
-        let ids = Set(tasks.map(\.id))
-        let children = Dictionary(grouping: tasks, by: \.parentTaskID)
-        func sorted(_ values: [TaskItem]) -> [TaskItem] { values.sorted { $0.sortOrder < $1.sortOrder } }
-        var pending = sorted(tasks.filter { $0.parentTaskID == nil || !ids.contains($0.parentTaskID!) }).reversed().map { ($0, 0) }
-        var seen = Set<UUID>()
-        var result: [(TaskItem, Int)] = []
-        while let (task, depth) = pending.popLast(), seen.insert(task.id).inserted {
-            result.append((task, depth))
-            pending.append(contentsOf: sorted(children[task.id] ?? []).reversed().map { ($0, depth + 1) })
-        }
-        return result
+    private var taskRows: [ThreadTaskRowProjection] {
+        ThreadOverviewProjection.incompleteRows(threadID: thread.id, tasks: workspace.tasks)
     }
 
     private func contextField(_ title: String, keyPath: WritableKeyPath<ThreadRecord, String>, placeholder: String,
                               lines: ClosedRange<Int> = 2...5) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(MemoryStyle.secondary.weight(.medium)).foregroundStyle(.secondary)
             TextField(placeholder, text: binding(keyPath), axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(lines)
                 .padding(6)
@@ -615,16 +858,7 @@ private struct ThreadDetailView: View {
             viewState.update(draft, base: thread)
         })
     }
-    private var resourceLinks: [URL] {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
-        let source = draft.linkedResources
-        var seen = Set<URL>()
-        return detector.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap { result in
-            guard let url = result.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-                  seen.insert(url).inserted else { return nil }
-            return url
-        }
-    }
+    private var resourceLinks: [URL] { MemoryResourceLinks.urls(in: draft.linkedResources) }
     private func perform(_ action: () throws -> Void) {
         viewState.errorMessage = nil
         viewState.feedback = nil
@@ -649,9 +883,9 @@ private struct ThreadNameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline)
-            if let detail { Text("Parent: \(detail)").font(.caption).foregroundStyle(.secondary) }
+            if let detail { Text("Parent: \(detail)").font(MemoryStyle.secondary).foregroundStyle(.secondary) }
             TextField("Thread title", text: $name).focused($focused).onSubmit(submit)
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).font(MemoryStyle.secondary).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
@@ -715,8 +949,8 @@ private struct ThreadTaskEditor: View {
                 Text("Normal (2)").tag(Optional(2))
                 Text("High (3)").tag(Optional(3))
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
-            Text("Tasks use SidePad’s existing task store.").font(.caption).foregroundStyle(.secondary)
+            if let error { Text(error).font(MemoryStyle.secondary).foregroundStyle(.red) }
+            Text("Tasks use SidePad’s existing task store.").font(MemoryStyle.secondary).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
@@ -767,7 +1001,7 @@ private struct ThreadLinkTaskSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Link Existing Task").font(.headline)
-            Text("Move a task and its subtasks into this Thread.").font(.caption).foregroundStyle(.secondary)
+            Text("Move a task and its subtasks into this Thread.").font(MemoryStyle.secondary).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(workspace.tasks.filter { $0.threadID != threadID && $0.parentTaskID == nil }) { task in
@@ -780,7 +1014,7 @@ private struct ThreadLinkTaskSheet: View {
                 }
             }
             .frame(maxHeight: 240)
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).font(MemoryStyle.secondary).foregroundStyle(.red) }
             HStack { Spacer(); Button("Cancel") { dismiss() } }
         }
         .padding(20).frame(width: 330)
