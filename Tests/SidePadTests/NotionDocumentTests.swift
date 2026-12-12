@@ -267,7 +267,8 @@ struct NotionDocumentTests {
         for text in ["[私密](sidepad://task/private)", "[spec](../Attachments/file.pdf)", "[file](file:///Users/me/a)",
                      "![preview](https://example.org/a.png)", "file%3A%2F%2F%2Ftmp%2Fitem", "[[private]]",
                      "ssh://host", "/Users/me/repo", "C:\\Users\\me", "https://localhost/secret",
-                     "[a](http://127.0.0.1:8080)", "https://name:password@example.org", "<synced_block />",
+                     "[a](http://127.0.0.1:8080)", "[v6](https://[::1]/private)", "[empty](https://)",
+                     "https://name:password@example.org", "<synced_block />",
                      "<page>Nested</page>", "ntn_synthetic-credential", "Bearer synthetic", f.key,
                      "# SidePad project memory\n\n```json\n{}\n```", "```\nfile:///private/something\n```"] {
             await #expect(throws: NotionDocumentError.unsupportedContent) {

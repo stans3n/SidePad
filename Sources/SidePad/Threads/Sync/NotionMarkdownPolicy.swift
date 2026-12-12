@@ -65,7 +65,10 @@ enum NotionMarkdownPolicy {
         if matches(#"(?:^|[^a-z0-9])(?:ntn_|secret_)[a-z0-9_-]{8,}|(?:^|[\s(])(?:~|\.\.)/|/(?:users|private|volumes|home|tmp|var|mnt)/|[a-z]:[\\]|\\\\"#, in: text)
             || matches(#"\b(?:sidepad|attachment|file|javascript|ssh|smb|obsidian|x-apple|x-callback-url):|\bdata:[^\s,]*,|x-amz-(?:signature|credential)=|(?:^|\s)#[ ]SidePad project memory"#, in: text)
             || AttachmentExtraction.redactSecrets(text) != text { return true }
-        let urls = try! NSRegularExpression(pattern: #"(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"\[\]()]+"#)
+        guard text.contains("://") else { return false }
+        // Include an empty authority in the matches. Truncated links and
+        // bracketed IPv6 literals must fail the same checks as ordinary hosts.
+        let urls = try! NSRegularExpression(pattern: #"(?i)\b[a-z][a-z0-9+.-]{0,31}://[^\s<>"()]*"#)
         for match in urls.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let range = Range(match.range, in: text), safeLink(String(text[range])) else { return true }
         }
@@ -80,7 +83,7 @@ enum NotionMarkdownPolicy {
               parts.user == nil, parts.password == nil,
               let host = parts.host?.lowercased(), host.contains("."), !host.contains(":"),
               !host.hasSuffix("."), host.last?.isLetter == true,
-              ![".local", ".localhost", ".internal", ".lan", ".home", ".notionusercontent.com"].contains(where: host.hasSuffix),
+              ![".local", ".localhost", ".internal", ".lan", ".home", ".home.arpa", ".notionusercontent.com"].contains(where: host.hasSuffix),
               host != "secure.notion-static.com", !str.lowercased().contains("x-amz-signature=")
         else { return false }
         return true

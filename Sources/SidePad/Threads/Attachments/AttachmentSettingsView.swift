@@ -13,6 +13,9 @@ struct AttachmentSettingsView: View {
         Section("Temporary copies") {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Storage folder")
+                if !store.storagePath.isEmpty && LocalPrivacy.appearsSynced(URL(fileURLWithPath: store.storagePath)) {
+                    PadNotice(message: "This folder appears to sync with a cloud service. Choose a local folder for private attachments.")
+                }
                 Text(store.storagePath)
                     .font(PadStyle.secondary).foregroundStyle(.secondary).textSelection(.enabled)
                     .lineLimit(3)
@@ -81,6 +84,14 @@ struct AttachmentSettingsView: View {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        if LocalPrivacy.appearsSynced(url) {
+            let alert = NSAlert()
+            alert.messageText = "This folder may be synced to the cloud"
+            alert.informativeText = "A storage provider could copy private attachments to other devices."
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Use Folder Anyway")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         perform { try store.setCustomDirectory(url) }
     }
 

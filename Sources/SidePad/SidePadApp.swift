@@ -73,6 +73,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
                 controller.switchMode(to: .window, animated: false)
             }
         }
+        controller.store.documents.start()
         controller.attachments.cleanupIfDue()
         monitor = EdgeTriggerMonitor(controller: controller)
         monitor?.start()
@@ -175,6 +176,11 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         showWorkspace()
     }
 
+    @objc private func showNotionSettings() {
+        settingsNavigation.page = .notion
+        showSettings()
+    }
+
     @objc private func showAISettings() {
         settingsNavigation.page = .ai
         showSettings()
@@ -199,6 +205,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.store.documents.stop()
         controller?.threadsCoordinator.cancel()
         controller?.aiSettings.cancelTest()
         monitor?.stop()
@@ -207,6 +214,18 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let controller else { return .terminateNow }
+        if NSApp.keyWindow?.hasMarkedInput == true {
+            NSSound.beep()
+            return .terminateCancel
+        }
+        if !controller.store.documents.flushAll() {
+            let alert = NSAlert()
+            alert.messageText = "A notebook could not be saved"
+            alert.informativeText = "Keep editing to copy the draft or retry the save. Quitting now will lose unsaved notebook changes."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Quit Without Saving")
+            if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
+        }
         if let checkpoint = controller.threadsViewState.checkpoint, checkpoint.isDirty {
             let alert = NSAlert()
             alert.messageText = "Discard the unsaved checkpoint for \(checkpoint.thread.title)?"

@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
-    enum Page { case general, ai, attachments }
+    enum Page { case general, ai, attachments, notion }
     @Published var page = Page.general
 }
 
@@ -16,6 +16,8 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $navigation.page) {
             general.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsNavigation.Page.general)
+            NotionSettings(library: store.documents)
+                .tabItem { Label("Notion", systemImage: "square.stack") }.tag(SettingsNavigation.Page.notion)
             Form { AISettingsView(settings: aiSettings) }
                 .tabItem { Label("AI Capture", systemImage: "text.bubble") }.tag(SettingsNavigation.Page.ai)
             Form { AttachmentSettingsView(store: attachments) }
