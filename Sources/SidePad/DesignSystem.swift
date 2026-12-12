@@ -197,6 +197,7 @@ struct SettingsValueMenu<Value: Hashable>: View {
                 }
                 Text(verbatim: value).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 12).frame(minHeight: 32)
             .background(Color.primary.opacity(hovered && enabled ? 0.12 : 0.065), in: Capsule())

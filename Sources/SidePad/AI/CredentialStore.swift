@@ -2,7 +2,9 @@ import Foundation
 import Security
 
 struct CredentialStore {
-    private let service = "local.SidePad.AIProviders"
+    private let service = Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") as? Bool == true
+        ? (Bundle.main.bundleIdentifier ?? "local.SidePad.Demo") + ".AIProviders"
+        : "local.SidePad.AIProviders"
     private let account = "deepseek"
 
     private var query: [String: Any] {

@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 @MainActor
-final class SidePadApp: NSObject, NSApplicationDelegate {
+final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var controller: PanelController?
     private var monitor: EdgeTriggerMonitor?
     private var statusItem: NSStatusItem?
@@ -26,8 +26,10 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
 
     private func installMenus() {
         // Native responder-chain commands are necessary for WebKit editing shortcuts.
-        let menu = NSMenu(title: "Side Pad")
-        let appMenu = NSMenu(title: "Side Pad")
+        let menu = NSMenu(title: "SidePad")
+        let appMenu = NSMenu(title: "SidePad")
+        appMenu.addItem(withTitle: tr("About SidePad"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
         let settings = appMenu.addItem(withTitle: tr("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(.separator())
@@ -36,8 +38,8 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
                         keyEquivalent: "h").keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(withTitle: tr("Show All"), action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: tr("Quit Side Pad"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let appItem = NSMenuItem(title: "Side Pad", action: nil, keyEquivalent: "")
+        appMenu.addItem(withTitle: tr("Quit SidePad"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let appItem = NSMenuItem(title: "SidePad", action: nil, keyEquivalent: "")
         appItem.submenu = appMenu
         menu.addItem(appItem)
         let edit = NSMenu(title: tr("Edit"))
@@ -49,6 +51,16 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         let editItem = NSMenuItem(title: tr("Edit"), action: nil, keyEquivalent: "")
         editItem.submenu = edit
         menu.addItem(editItem)
+        let view = NSMenu(title: tr("View"))
+        let sidebar = view.addItem(withTitle: sidebarTitle, action: #selector(toggleSidebar), keyEquivalent: "s")
+        sidebar.keyEquivalentModifierMask = [.command, .control]
+        sidebar.target = self
+        let web = view.addItem(withTitle: tr("Website controls"), action: #selector(websiteControls), keyEquivalent: "w")
+        web.keyEquivalentModifierMask = [.command, .control]
+        web.target = self
+        let viewItem = NSMenuItem(title: tr("View"), action: nil, keyEquivalent: "")
+        viewItem.submenu = view
+        menu.addItem(viewItem)
         let windows = NSMenu(title: tr("Window"))
         windows.addItem(withTitle: tr("Show SidePad"), action: #selector(showWorkspace), keyEquivalent: "0").target = self
         let toggle = windows.addItem(withTitle: tr("Switch Window / Edge Mode"), action: #selector(switchMode), keyEquivalent: "e")
@@ -70,6 +82,9 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         Localization.shared.didChange = { [weak self] in
             self?.installMenus()
             self?.controller?.updateTitles()
+            if let controller = self?.controller {
+                controller.workspaceWindow.sidebar.updateLabel(expanded: controller.presentation.sidebarExpanded)
+            }
             self?.statusItem?.button?.toolTip = tr("SidePad status menu")
             self?.statusItem?.button?.setAccessibilityLabel(tr("SidePad status menu"))
         }
@@ -102,7 +117,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         monitor?.start()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            let icon = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Side Pad")
+            let icon = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "SidePad")
             icon?.isTemplate = true
             button.image = icon
             button.toolTip = tr("SidePad status menu")
@@ -113,8 +128,28 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         }
         statusItem = item
         if isDemo { controller.show(animated: false) }
-        NSLog("Side Pad started")
+        NSLog("SidePad started")
     }
+
+    private var sidebarTitle: String {
+        controller?.presentation.sidebarExpanded == false ? tr("Show Sidebar") : tr("Hide Sidebar")
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard let controller else { return false }
+        switch menuItem.action {
+        case #selector(toggleSidebar):
+            menuItem.title = sidebarTitle
+            return controller.window.isKeyWindow && !controller.window.hasMarkedInput
+        case #selector(websiteControls):
+            return controller.activeWindow.isKeyWindow && controller.store.selection.presentation == .web &&
+                !controller.settings.isOpen && !controller.activeWindow.hasMarkedInput
+        default: return true
+        }
+    }
+
+    @objc private func toggleSidebar() { controller?.workspaceWindow.sidebar.toggle() }
+    @objc private func websiteControls() { controller?.presentation.websiteControls.send() }
 
     @objc private func localeChanged() {
         Localization.shared.updateSystemLanguage()
@@ -124,15 +159,16 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         guard let controller else { return }
         if NSApp.currentEvent?.type == .rightMouseUp {
             guard let button = statusItem?.button else { return }
-            let menu = NSMenu(title: "Side Pad")
+            let menu = NSMenu(title: "SidePad")
             menu.autoenablesItems = false
             func add(_ title: String, _ action: Selector, checked: Bool = false) {
                 let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
                 item.target = self
                 item.state = checked ? .on : .off
             }
-            add(controller.isShown ? tr("Hide Side Pad") : tr("Show Side Pad"), #selector(togglePanel))
+            add(controller.isShown ? tr("Hide SidePad") : tr("Show SidePad"), #selector(togglePanel))
             let inWindow = controller.presentation.mode == .window
+            if inWindow { add(sidebarTitle, #selector(toggleSidebar)) }
             add(inWindow ? tr("Attach to Screen Edge") : tr("Expand into Window"), #selector(switchMode))
             menu.addItem(.separator())
             add(tr("Today"), #selector(openToday), checked: controller.store.selection == .today)
@@ -159,7 +195,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
             }
             menu.addItem(.separator())
             add(tr("Settings…"), #selector(showSettings))
-            add(tr("Quit Side Pad"), #selector(quitSidePad))
+            add(tr("Quit SidePad"), #selector(quitSidePad))
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY - 2), in: button)
         } else {
             togglePanel()
@@ -199,6 +235,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
     private func select(_ selection: WorkspaceSelection) {
         guard let controller else { return }
         if controller.presentation.mode == .window && !controller.settings.dismiss() { return }
+        controller.workspaceWindow.sidebar.dismiss()
         if controller.store.selection == selection, case .web = selection {
             controller.webContent.select(selection, store: controller.store)
         } else { controller.store.navigate(to: selection, composing: controller.activeWindow.hasMarkedInput) }
@@ -219,7 +256,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         controller?.threadsCoordinator.cancel()
         controller?.aiSettings.cancelTest()
         monitor?.stop()
-        NSLog("Side Pad stopped")
+        NSLog("SidePad stopped")
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

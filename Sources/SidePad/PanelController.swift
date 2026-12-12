@@ -104,7 +104,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         self.attachments = attachments ?? AttachmentStore()
         threadsCoordinator = ThreadsCoordinator(workspace: self.store, threads: self.threads, settings: self.aiSettings)
         threadsViewState = ThreadsViewState()
-        let isolated = self.store.defaults !== UserDefaults.standard
+        let isolated = self.store.defaults !== UserDefaults.standard ||
+            Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") as? Bool == true
         webContent = webSession ?? WebContent(loadPage: false, icons: .forApplication(isolated: isolated),
                                                 fixtureHTML: isolated ? "<p>Offline website fixture</p>" : nil)
         panel = SidePadPanel(contentRect: .zero, styleMask: [.borderless, .resizable, .nonactivatingPanel],
@@ -149,7 +150,8 @@ final class PanelController: NSObject, NSWindowDelegate {
             resize: { [weak self] in self?.resize(to: $0) },
             endResize: { [weak self] in self?.endResize(at: $0) },
             preferredTodayHeight: { [weak self] in self?.setTodayPreferredHeight($0) },
-            actionMenuInteraction: { [weak self] in self?.setActionMenuPresented($0) })
+            actionMenuInteraction: { [weak self] in self?.setActionMenuPresented($0) },
+            dismissSidebar: { [weak self] in self?.workspaceWindow.sidebar.dismiss() })
             .environment(\.workspaceFieldEditor, { [weak self] in self?.activeWindow.firstResponder as? NSTextView }))
         host.sizingOptions = []
         host.wantsLayer = true
@@ -162,6 +164,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         workspaceRoot.frame = panelMount.bounds
         host.frame = workspaceRoot.bounds
         panel.initialFirstResponder = host
+        workspaceWindow.sidebar.interactionActive = { [weak self] in
+            guard let self else { return true }
+            return self.panelInteractionActive || self.switching || !self.trackingMenus.isEmpty ||
+                self.workspaceWindow.changingFullScreen
+        }
         workspaceWindow.shouldClose = { [weak self] in self?.settings.dismiss() ?? true }
         workspaceWindow.didChangeFullScreen = { [weak self] in self?.resumeSwitch() }
         panel.onInteraction = { [weak self] in
@@ -207,6 +214,7 @@ final class PanelController: NSObject, NSWindowDelegate {
             }
         }.store(in: &subscriptions)
         self.store.$selection.removeDuplicates().dropFirst().sink { [weak self] selection in
+            self?.workspaceWindow.sidebar.dismiss()
             self?.restoreWebsiteWhenShown = false
             self?.webContent.select(selection, store: self?.store)
             DispatchQueue.main.async {
@@ -256,8 +264,13 @@ final class PanelController: NSObject, NSWindowDelegate {
                 .sink { [weak self] notification in
                     guard let menu = notification.object as? NSMenu else { return }
                     let id = ObjectIdentifier(menu)
-                    if name == NSMenu.didBeginTrackingNotification { self?.trackingMenus.insert(id) }
-                    else { self?.trackingMenus.remove(id) }
+                    if name == NSMenu.didBeginTrackingNotification {
+                        self?.trackingMenus.insert(id)
+                        self?.workspaceWindow.sidebar.suspend()
+                    } else {
+                        self?.trackingMenus.remove(id)
+                        DispatchQueue.main.async { [weak self] in self?.workspaceWindow.sidebar.resumeAfterInteraction() }
+                    }
                     self?.interactionChanged.send()
                 }.store(in: &subscriptions)
         }
@@ -343,6 +356,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
         cancelSwitch()
         guard !panelInteractionActive, !settings.busy, NSApp.modalWindow == nil else { NSSound.beep(); return }
+        workspaceWindow.sidebar.dismiss()
         switching = true
         defer { switching = false; interactionChanged.send() }
         let focus = WorkspaceFocus(source)
@@ -367,7 +381,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         presentation.select(mode)
         let mount = isEdge ? panelMount : workspaceWindow.mount
         if isEdge, let screen { configureDocked(on: screen) }
-        mount.addSubview(workspaceRoot)
+        mount.addSubview(workspaceRoot, positioned: .below, relativeTo: nil)
         workspaceRoot.frame = mount.bounds
         workspaceRoot.layoutSubtreeIfNeeded()
         source.orderOut(nil)
@@ -665,12 +679,16 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     private var todayPanelHeight: CGFloat {
-        max(todayPreferredHeight ?? 280, RailMetrics.requiredHeight(websiteCount: store.webItems.count + 1))
+        max(todayPreferredHeight ?? 280, RailMetrics.requiredHeight(websiteCount: store.webItems.count))
     }
 
     func setActionMenuPresented(_ presented: Bool) {
         isActionMenuPresented = presented
-        if !presented { refitTodayIfNeeded() }
+        if presented { workspaceWindow.sidebar.suspend() }
+        else {
+            refitTodayIfNeeded()
+            DispatchQueue.main.async { [weak self] in self?.workspaceWindow.sidebar.resumeAfterInteraction() }
+        }
         interactionChanged.send()
     }
 

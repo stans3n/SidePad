@@ -11,13 +11,12 @@ enum RailMetrics {
     static let itemSpacing: CGFloat = 2
     static let dividerPadding: CGFloat = 2
     static let verticalPadding: CGFloat = 7
-    static let bottomActionPadding: CGFloat = 6
+    static let gripHeight: CGFloat = 16
     static func requiredHeight(websiteCount: Int) -> CGFloat {
-        let count = max(0, websiteCount)
-        // Include pin, Settings and website icons in the ideal fitted panel height.
-        return 2 * verticalPadding + bottomActionPadding + 6 * itemHeight
-            + 2 * (1 + 2 * dividerPadding) + 9 * itemSpacing
-            + 2 * (itemHeight + itemSpacing) + CGFloat(count) * itemHeight + CGFloat(max(0, count - 1)) * itemSpacing
+        // Two top actions, three pages, a drag grip, divider and three bottom actions.
+        let count = CGFloat(8 + max(0, websiteCount))
+        return 2 * verticalPadding + count * itemHeight + gripHeight + 1 + 2 * dividerPadding
+            + (count + 1) * itemSpacing
     }
     static func width(_ preference: RailWidthPreference) -> CGFloat {
         switch preference { case .minimal: minimumHitSize + 4; case .compact: 40; case .standard: 44 }
@@ -107,8 +106,29 @@ final class WebsiteIconView: NSButton {
     override func rightMouseDown(with event: NSEvent) { rightClick?() }
 }
 
+enum AddMenuPlacement {
+    /// Screen coordinates, including displays with negative origins.
+    static func frame(button: NSRect, menu: NSSize, screen: NSRect, leadingRail: Bool) -> NSRect {
+        let gap: CGFloat = 6
+        let right = button.maxX + gap
+        let left = button.minX - gap - menu.width
+        let fitsRight = right + menu.width <= screen.maxX
+        let fitsLeft = left >= screen.minX
+        let x = (leadingRail && fitsRight) || !fitsLeft ? right : left
+        var top = button.midY + menu.height / 2
+        if !fitsLeft && !fitsRight {
+            // A menu wider than either side must also clear the adjacent actions.
+            top = button.maxY + button.height + 2 * gap + menu.height
+            if top > screen.maxY { top = button.minY - button.height - 2 * gap }
+        }
+        return NSRect(x: max(screen.minX, min(x, screen.maxX - menu.width)),
+                      y: max(screen.minY, min(top, screen.maxY) - menu.height),
+                      width: menu.width, height: menu.height)
+    }
+}
+
 struct RailActionMenu: NSViewRepresentable {
-    let width: CGFloat
+    let leadingRail: Bool
     let interaction: (Bool) -> Void
     let addTask: () -> Void
     let addWebsite: () -> Void
@@ -117,14 +137,16 @@ struct RailActionMenu: NSViewRepresentable {
     func updateNSView(_ view: RailActionButton, context: Context) {
         view.toolTip = tr("Add Task or Website")
         view.setAccessibilityLabel(tr("Add Task or Website"))
+        view.isEnabled = context.environment.isEnabled
+        view.leadingRail = leadingRail
         view.interaction = interaction
         view.addTask = addTask
         view.addWebsite = addWebsite
-        view.frame.size = NSSize(width: width, height: RailMetrics.itemHeight)
     }
 }
 
 final class RailActionButton: NSButton {
+    var leadingRail = true
     var interaction: ((Bool) -> Void)?
     var addTask: (() -> Void)?
     var addWebsite: (() -> Void)?
@@ -132,11 +154,7 @@ final class RailActionButton: NSButton {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         isBordered = false
-        image = NSImage(systemSymbolName: "plus", accessibilityDescription: tr("Add Task or Website"))?
-            .withSymbolConfiguration(.init(pointSize: 16, weight: .medium))
-        imagePosition = .imageOnly
-        setAccessibilityLabel(tr("Add Task or Website"))
-        toolTip = tr("Add Task or Website")
+        title = ""
         target = self
         action = #selector(openMenu)
     }
@@ -144,14 +162,21 @@ final class RailActionButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     @objc private func openMenu() {
+        guard isEnabled, let window, !window.hasMarkedInput else { return }
+        let rect = window.convertToScreen(convert(bounds, to: nil))
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        guard let screen = WindowGeometry.screen(containing: center) ?? window.screen else { return }
         let menu = NSMenu()
-        let task = menu.addItem(withTitle: tr("Add Task…"), action: #selector(selectTask), keyEquivalent: "")
-        let website = menu.addItem(withTitle: tr("Add Website…"), action: #selector(selectWebsite), keyEquivalent: "")
-        task.target = self
-        website.target = self
+        menu.addItem(withTitle: tr("Add Task…"), action: #selector(selectTask), keyEquivalent: "").target = self
+        menu.addItem(withTitle: tr("Add Website…"), action: #selector(selectWebsite), keyEquivalent: "").target = self
+        menu.update()
+        let frame = AddMenuPlacement.frame(button: rect, menu: menu.size,
+            screen: screen.visibleFrame, leadingRail: leadingRail)
+        let focus = WorkspaceFocus(window)
         interaction?(true)
         defer { interaction?(false) }
-        menu.popUp(positioning: nil, at: NSPoint(x: bounds.midX, y: bounds.minY), in: self)
+        let chosen = menu.popUp(positioning: nil, at: NSPoint(x: frame.minX, y: frame.maxY), in: nil)
+        if !chosen && window.isKeyWindow && !window.hasMarkedInput { focus.restore(in: window) }
     }
     @objc private func selectTask() { addTask?() }
     @objc private func selectWebsite() { addWebsite?() }
@@ -190,32 +215,48 @@ struct WorkspaceView: View {
     let endResize: (NSPoint) -> Void
     let preferredTodayHeight: (CGFloat) -> Void
     let actionMenuInteraction: (Bool) -> Void
+    let dismissSidebar: () -> Void
+    @State private var addHovered = false
     @State private var showTaskSheet = false
     @State private var showWebsiteSheet = false
     @State private var popoverWebID: UUID?
     @State private var popoverLevel: WebsitePopoverLevel = .controls
-    @State private var popoverFromHeader = false
+    @State private var popoverFromMenu = false
     @State private var progressTarget: ProgressMemoryTarget?
     private var isEdge: Bool { presentation.mode == .edge }
     private var leadingRail: Bool { !isEdge || store.side == .right }
 
     var body: some View {
-        GeometryReader { bounds in
-            HStack(spacing: 0) {
-                if !isEdge {
-                    sidebar(for: bounds.size.width)
-                } else if leadingRail { rail }
-                page
-                    .environment(\.workspaceCovered, covered)
-                    .disabled(covered)
-                    .accessibilityHidden(covered)
-                    .allowsHitTesting(!covered)
-                    .opacity(covered ? 0 : 1)
-                    .overlay {
-                        if covered, let host = settingsPresenter.host { SettingsSlot(host: host) }
-                    }
-                if !leadingRail { rail }
+        HStack(spacing: 0) {
+            if presentation.sidebarWidth > 0 { sidebar.frame(width: presentation.sidebarWidth) }
+            if isEdge && leadingRail { rail }
+            page
+                .environment(\.workspaceCovered, covered)
+                .disabled(covered)
+                .accessibilityHidden(covered)
+                .allowsHitTesting(!covered)
+                .opacity(covered ? 0 : 1)
+                .overlay {
+                    if covered, let host = settingsPresenter.host { SettingsSlot(host: host) }
+                }
+                .padding(.top, titleInset)
+                .background(alignment: .top) {
+                    if titleInset > 0 { moveRegion.frame(height: titleInset) }
+                }
+                .popover(isPresented: Binding(get: { popoverFromMenu && popoverWebID != nil },
+                    set: { if !$0 { popoverWebID = nil } }), arrowEdge: .top) {
+                    if let id = popoverWebID, let item = store.webItem(id: id) { websitePopover(item) }
+                }
+            if !leadingRail { rail }
+        }
+        .overlay(alignment: .leading) {
+            if !isEdge && !presentation.sidebarExpanded && presentation.sidebarPeeking {
+                sidebar.background(PadStyle.surface.shadow(color: .black.opacity(0.20), radius: 12, x: 3))
             }
+        }
+        .onReceive(presentation.websiteControls) {
+            guard !covered, case let .web(id) = store.selection, let item = store.webItem(id: id) else { return }
+            showCurrentWebsiteControls(for: item, fromMenu: true)
         }
         .background(isEdge ? PadStyle.surface.opacity(reduceTransparency ? 1 : 0.90) : PadStyle.document)
         .ignoresSafeArea(.container, edges: .top)
@@ -245,9 +286,13 @@ struct WorkspaceView: View {
         }
     }
 
+    private var titleInset: CGFloat {
+        !isEdge && !presentation.sidebarExpanded ? presentation.titleInset : 0
+    }
+
     private var page: some View {
         VStack(spacing: 0) {
-            if store.selection != .threads { header }
+            if store.selection == .today || store.selection == .tasks { header }
             if let error = store.persistenceError ?? store.taskError {
                 ScrollView {
                     PadNotice(message: error, dismiss: store.persistenceError == nil ? { store.taskError = nil } : nil)
@@ -283,26 +328,15 @@ struct WorkspaceView: View {
                     PlanHeader(store: store).padding(.horizontal, 10)
                 } else {
                     HStack(spacing: PadStyle.rowInset) {
-                        Text(store.selection == .tasks ? tr("Tasks") : store.activeWebsiteTitle)
-                            .font(PadStyle.title).lineLimit(1).truncationMode(.middle)
+                        Text(tr("Tasks")).font(PadStyle.title)
                             .accessibilityAddTraits(.isHeader).allowsHitTesting(false)
                         Spacer(minLength: 0)
-                        if case let .web(id) = store.selection, let item = store.webItem(id: id) {
-                            Button { showCurrentWebsiteControls(for: item, fromHeader: true) } label: {
-                                Image(systemName: "ellipsis").padIcon(tr("Website controls"))
-                            }
-                            .buttonStyle(PadRowStyle())
-                            .popover(isPresented: Binding(get: { popoverFromHeader && popoverWebID == id },
-                                                          set: { if !$0 { popoverWebID = nil } }),
-                                     arrowEdge: .top) { websitePopover(item) }
-                        } else {
-                            let count = store.tasks.lazy.filter { !$0.isCompleted && $0.isAction }.count
-                            Text(count == 0 ? tr("All done") : tr("{0} remaining", count))
-                                .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
-                                .lineLimit(1).fixedSize().allowsHitTesting(false)
-                        }
+                        let count = store.tasks.lazy.filter { !$0.isCompleted && $0.isAction }.count
+                        Text(count == 0 ? tr("All done") : tr("{0} remaining", count))
+                            .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
+                            .lineLimit(1).fixedSize().allowsHitTesting(false)
                     }
-                    .frame(maxWidth: store.selection == .tasks ? TaskLayout.readable : .infinity)
+                    .frame(maxWidth: TaskLayout.readable)
                     .padding(.horizontal, isEdge ? 10 : 22)
                 }
             }
@@ -342,77 +376,97 @@ struct WorkspaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func sidebar(for available: CGFloat) -> some View {
-        let width = DesktopLayout.sidebarWidth(available, preferred: presentation.sidebarExpanded)
-        let full = width == DesktopLayout.expanded
-        let attach = store.side == .left ? tr("Dock to Left") : tr("Dock to Right")
-        let toggle = full ? tr("Collapse Sidebar") : tr("Expand Sidebar")
-        return VStack(spacing: 3) {
-            HStack(spacing: 0) {
-                if full { Spacer() }
-                Button { presentation.sidebarExpanded.toggle() } label: {
-                    Image(systemName: "sidebar.left").font(PadStyle.icon).padIcon(toggle)
-                }
-                .buttonStyle(PadRowStyle())
-                .keyboardShortcut("s", modifiers: [.command, .control])
-                .disabled(!DesktopLayout.canExpand(available))
-            }
-            .frame(height: full ? 50 : 38)
-            .padding(.top, full ? 0 : 34)
-            .background(moveRegion)
-            sidebarButton("checkmark.circle", tr("Today"), full, selected: !covered && store.selection == .today) { select(.today) }
-            sidebarButton("list.bullet", tr("Tasks"), full, selected: !covered && store.selection == .tasks) { select(.tasks) }
-            sidebarButton("point.3.connected.trianglepath.dotted", tr("Threads"), full, selected: !covered && store.selection == .threads) {
-                select(.threads)
-            }
-            if full {
-                Text(tr("Websites")).font(PadStyle.metadata.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 12).padding(.top, 17).padding(.bottom, 3)
-                    .accessibilityAddTraits(.isHeader)
-            } else { Divider().padding(.vertical, 6) }
-            ScrollView {
-                VStack(spacing: 3) {
-                    ForEach(store.webItems) { item in websiteButton(item, width: width - 20, named: full) }
-                }
-            }
-            Menu {
-                Button(tr("Add Task…")) { if settingsPresenter.dismiss() { showTaskSheet = true } }
-                Button(tr("Add Website…")) { if settingsPresenter.dismiss() { showWebsiteSheet = true } }
-            } label: { sidebarLabel("plus", tr("Add"), full) }
-                .menuStyle(.button).buttonStyle(PadRowStyle()).menuIndicator(.hidden)
-                .accessibilityLabel(tr("Add Task or Website")).help(tr("Add Task or Website")).disabled(store.isReadOnly)
-            sidebarButton(store.side == .left ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled",
-                          attach, full, action: changeMode)
-            sidebarButton("gearshape", tr("Settings"), full, selected: covered, action: settings)
+    private var sidebar: some View {
+        VStack(spacing: 3) {
+            moveRegion.frame(height: max(44, presentation.titleInset))
+                .accessibilityLabel(tr("Drag SidePad window"))
+            navigation
+            bottomActions
         }
         .padding(.horizontal, 10).padding(.bottom, 10)
-        .frame(width: width)
+        .frame(width: DesktopLayout.expanded)
         .background(Color.primary.opacity(0.035))
-        .background(PadStyle.surface)
+        .background(PadStyle.surface.contentShape(Rectangle()))
         .overlay(alignment: .trailing) { Rectangle().fill(PadStyle.separator).frame(width: PadStyle.outline) }
     }
 
-    private func sidebarLabel(_ symbol: String, _ title: String, _ named: Bool) -> some View {
+    private var actionWidth: CGFloat {
+        isEdge ? RailMetrics.hit(store.railWidthPreference) : DesktopLayout.expanded - 20
+    }
+    private var actionHeight: CGFloat { isEdge ? RailMetrics.itemHeight : PadStyle.controlHeight }
+
+    private var navigation: some View {
+        ScrollView {
+            VStack(spacing: isEdge ? RailMetrics.itemSpacing : 3) {
+                navigationButton("checkmark.circle", tr("Today"), selected: !covered && store.selection == .today) {
+                    select(.today)
+                }
+                navigationButton("list.bullet", tr("Tasks"), selected: !covered && store.selection == .tasks) {
+                    select(.tasks)
+                }
+                navigationButton("point.3.connected.trianglepath.dotted", tr("Threads"),
+                                 selected: !covered && store.selection == .threads) { select(.threads) }
+                if isEdge {
+                    Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
+                } else {
+                    Text(tr("Websites")).font(PadStyle.metadata.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 12).padding(.top, 17).padding(.bottom, 3)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                ForEach(store.webItems) { item in websiteButton(item, width: actionWidth, named: !isEdge) }
+            }
+        }
+        .scrollIndicators(isEdge ? .never : .automatic, axes: .vertical)
+        .frame(maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var bottomActions: some View {
+        let left = store.side == .left
+        let symbol = left ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled"
+        let attach = left ? tr("Dock to Left") : tr("Dock to Right")
+        navigationButton(isEdge ? "arrow.up.left.and.arrow.down.right" : symbol,
+                         isEdge ? tr("Expand into Window") : attach, action: changeMode)
+        actionLabel("plus", tr("Add"))
+            .accessibilityHidden(true)
+            .background(addHovered ? PadStyle.hover : .clear, in: PadStyle.shape)
+            .overlay {
+                RailActionMenu(leadingRail: leadingRail, interaction: actionMenuInteraction,
+                    addTask: { if settingsPresenter.dismiss() { dismissSidebar(); showTaskSheet = true } },
+                    addWebsite: { if settingsPresenter.dismiss() { dismissSidebar(); showWebsiteSheet = true } })
+                    .frame(width: actionWidth, height: actionHeight)
+            }
+            .onHover { addHovered = $0 }
+            .disabled(store.isReadOnly).opacity(store.isReadOnly ? 0.48 : 1)
+        navigationButton("gearshape", tr("Settings"), selected: covered, action: settings)
+    }
+
+    private func actionLabel(_ symbol: String, _ title: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).font(PadStyle.icon).frame(width: 22)
-            if named {
+            if !isEdge {
                 Text(title).lineLimit(1)
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 36).contentShape(Rectangle())
+        .padding(.horizontal, isEdge ? 0 : 10)
+        .frame(width: actionWidth, height: actionHeight).contentShape(Rectangle())
     }
 
-    private func sidebarButton(_ symbol: String, _ title: String, _ named: Bool,
-                               selected: Bool = false, action: @escaping () -> Void) -> some View {
+    private func navigationButton(_ symbol: String, _ title: String, selected: Bool = false,
+                                  action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            sidebarLabel(symbol, title, named)
+            actionLabel(symbol, title)
                 .font(selected ? PadStyle.body.weight(.semibold) : PadStyle.body)
-                .background(selected ? PadStyle.press : .clear, in: PadStyle.shape)
+                .foregroundStyle(isEdge && selected ? Color.accentColor : Color.primary)
+                .overlay(alignment: .leading) {
+                    if selected && isEdge { Capsule().fill(Color.accentColor).frame(width: 3, height: 14) }
+                }
+                .background(selected && !isEdge ? PadStyle.press : .clear, in: PadStyle.shape)
         }
-        .buttonStyle(PadRowStyle()).help(title).accessibilityLabel(title)
+        .buttonStyle(PadRowStyle(selected: selected && isEdge)).help(title).accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityRemoveTraits(selected ? [] : .isSelected)
     }
 
     private func settings() {
@@ -423,7 +477,8 @@ struct WorkspaceView: View {
         let selected = !covered && store.selection == .web(item.id)
         let sleeping = !webContent.isActive(item.id)
         let height = isEdge ? RailMetrics.itemHeight : PadStyle.controlHeight
-        let tooltip = item.name + (sleeping ? tr(" — Sleeping; click to wake") : "")
+        let tooltip = item.name + (sleeping ? tr(" — Sleeping; click to wake")
+            : selected ? tr(" — Click again for website controls") : "")
         return ZStack {
             HStack(spacing: 10) {
                 FaviconView(item: item)
@@ -437,6 +492,7 @@ struct WorkspaceView: View {
                 if named {
                     Text(verbatim: item.name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
+                    if selected && !sleeping { Image(systemName: "ellipsis").foregroundStyle(.secondary) }
                     if sleeping { Image(systemName: "moon.fill").font(PadStyle.metadata).foregroundStyle(.secondary) }
                 }
             }
@@ -449,7 +505,7 @@ struct WorkspaceView: View {
                 rightClick: { handleWebsiteRail(item, rightClick: true) })
                 .frame(width: width, height: height)
         }
-        .popover(isPresented: Binding(get: { !popoverFromHeader && popoverWebID == item.id },
+        .popover(isPresented: Binding(get: { !popoverFromMenu && popoverWebID == item.id },
                                       set: { if !$0 { popoverWebID = nil } }),
                  arrowEdge: leadingRail ? .trailing : .leading) { websitePopover(item) }
     }
@@ -464,28 +520,16 @@ struct WorkspaceView: View {
                     .frame(width: hit, height: RailMetrics.itemHeight)
             }
             .buttonStyle(PadRowStyle()).help(tr("Hide panel")).accessibilityLabel(tr("Hide panel"))
-            railButton("arrow.up.left.and.arrow.down.right", label: tr("Expand into Window"), selected: false, action: changeMode)
-            Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
-            railButton("checkmark.circle", label: tr("Today"), selected: !covered && store.selection == .today) { select(.today) }
-            railButton("list.bullet", label: tr("Tasks"), selected: !covered && store.selection == .tasks) { select(.tasks) }
-            railButton("point.3.connected.trianglepath.dotted", label: tr("Threads"), selected: !covered && store.selection == .threads) { select(.threads) }
-            Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
-            ScrollView {
-                VStack(spacing: RailMetrics.itemSpacing) {
-                    if store.placement != .floating {
-                        railButton(store.autoHide ? "pin.slash" : "pin.fill",
-                                   label: store.autoHide ? tr("Pin panel") : tr("Turn on Auto Hide"),
-                                   selected: false) { store.autoHide.toggle() }
-                            .accessibilityValue(store.autoHide ? tr("Auto Hide") : tr("Pinned"))
-                    }
-                    ForEach(store.webItems) { item in websiteButton(item, width: hit, named: false) }
-                    railButton("gearshape", label: tr("Settings"), selected: false, action: settings)
-                }
+            if store.placement != .floating {
+                navigationButton(store.autoHide ? "pin.slash" : "pin.fill",
+                                 store.autoHide ? tr("Pin panel") : tr("Turn on Auto Hide")) { store.autoHide.toggle() }
+                    .accessibilityValue(store.autoHide ? tr("Auto Hide") : tr("Pinned"))
             }
-            RailActionMenu(width: hit, interaction: actionMenuInteraction,
-                           addTask: { showTaskSheet = true }, addWebsite: { showWebsiteSheet = true })
-                .frame(width: hit, height: RailMetrics.itemHeight)
-                .padding(.bottom, RailMetrics.bottomActionPadding).disabled(store.isReadOnly)
+            moveRegion.frame(width: hit, height: RailMetrics.gripHeight)
+                .overlay { Capsule().fill(Color.secondary.opacity(0.55)).frame(width: 18, height: 3).allowsHitTesting(false) }
+                .help(tr("Drag SidePad window")).accessibilityLabel(tr("Drag SidePad window"))
+            navigation
+            bottomActions
         }
         .padding(.vertical, RailMetrics.verticalPadding)
         .frame(width: RailMetrics.width(store.railWidthPreference))
@@ -498,50 +542,32 @@ struct WorkspaceView: View {
 
     private func select(_ selection: WorkspaceSelection) {
         if covered && !settingsPresenter.dismiss() { return }
-        store.navigate(to: selection, composing: NSApp.keyWindow?.hasMarkedInput == true)
+        if store.navigate(to: selection, composing: NSApp.keyWindow?.hasMarkedInput == true) { dismissSidebar() }
     }
 
-    private var selectionMark: some View {
-        Capsule().fill(Color.accentColor).frame(width: 3, height: 14)
-    }
-
-    private func railButton(_ symbol: String, label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(PadStyle.icon)
-                .foregroundStyle(selected ? Color.accentColor : Color.primary)
-                .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
-                .overlay(alignment: .leading) { if selected { selectionMark } }
-        }
-        .buttonStyle(PadRowStyle(selected: selected))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityRemoveTraits(selected ? [] : .isSelected)
-        .help(label)
-        .accessibilityLabel(label)
-    }
-
-    private func showCurrentWebsiteControls(for item: WebItem, fromHeader: Bool = false) {
+    private func showCurrentWebsiteControls(for item: WebItem, fromMenu: Bool = false) {
         popoverLevel = .controls
-        popoverFromHeader = fromHeader
+        popoverFromMenu = fromMenu
         popoverWebID = item.id
     }
 
     private func handleWebsiteRail(_ item: WebItem, rightClick: Bool) {
         if covered {
             guard settingsPresenter.dismiss() else { return }
-            if !rightClick && store.selection == .web(item.id) && webContent.isActive(item.id) { return }
+            if !rightClick && store.selection == .web(item.id) && webContent.isActive(item.id) { dismissSidebar(); return }
         }
         switch WebsiteRailAction.resolve(current: store.selection == .web(item.id),
                                          active: webContent.isActive(item.id), rightClick: rightClick) {
         case .controls: showCurrentWebsiteControls(for: item)
         case .settings:
             popoverLevel = .settings
-            popoverFromHeader = false
+            popoverFromMenu = false
             popoverWebID = item.id
         case .switchAndWake:
             popoverWebID = nil
             if store.selection == .web(item.id) {
                 webContent.wake(item.id, url: item.url)
+                dismissSidebar()
             } else { select(.web(item.id)) }
         }
     }
@@ -1211,12 +1237,11 @@ struct WebControlsView: View {
                     NSWorkspace.shared.open(webContent.lastURL(for: item))
                 }
             }
-            Toggle(tr("Active"), isOn: Binding(get: { webContent.isActive(item.id) }, set: { active in
-                if active { webContent.wake(item.id, url: item.url) }
-                else { webContent.sleep(item.id) }
-            }))
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            let awake = webContent.isActive(item.id)
+            Button(awake ? tr("Sleep Now") : tr("Wake Website")) {
+                if awake { webContent.sleep(item.id) }
+                else { webContent.wake(item.id, url: item.url) }
+            }
             Divider()
             Button(action: showSettings) {
                 HStack { Text(tr("Website Settings")); Spacer(); Image(systemName: "chevron.right") }

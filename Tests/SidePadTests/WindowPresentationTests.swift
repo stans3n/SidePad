@@ -51,23 +51,88 @@ struct WindowPresentationTests {
         #expect(defaults.data(forKey: "SidePad.workspace.v4") == nil)
     }
 
-    @Test func sidebarFollowsUsableWidthWithoutChangingThePanelOrPreference() throws {
+    @Test func sidebarPreferenceMigratesAndStaysIndependentOfPanelWidth() throws {
         let name = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let prefs = WindowPresentation(defaults: defaults)
         let store = WorkspaceStore(defaults: defaults)
         store.railWidthPreference = .minimal
-        for (width, expected): (CGFloat, CGFloat) in [(900, 192), (540, 82), (1280, 192)] {
-            #expect(DesktopLayout.sidebarWidth(width, preferred: prefs.sidebarExpanded) == expected)
-        }
-        prefs.sidebarExpanded = false
+        #expect(prefs.sidebarWidth == 0)
+        prefs.select(.window)
+        #expect(prefs.sidebarWidth == 192)
+        defaults.set(false, forKey: "SidePad.presentation.desktopSidebar")
         let restored = WindowPresentation(defaults: defaults)
-        #expect(DesktopLayout.sidebarWidth(1280, preferred: restored.sidebarExpanded) == 82)
+        restored.select(.window)
+        #expect(restored.sidebarWidth == 0)
+        restored.sidebarPeeking = true
+        #expect(restored.sidebarWidth == 0)
+        let reopened = WindowPresentation(defaults: defaults)
+        #expect(!reopened.sidebarExpanded && !reopened.sidebarPeeking)
+        reopened.sidebarExpanded = true
+        #expect(WindowPresentation(defaults: defaults).sidebarExpanded)
         #expect(WorkspaceStore(defaults: defaults).railWidthPreference == .minimal)
         #expect(!DesktopLayout.split(.edge, contentWidth: 980))
         #expect(!DesktopLayout.split(.window, contentWidth: 458))
         #expect(DesktopLayout.split(.window, contentWidth: 708))
+    }
+
+    @Test func addMenuClearsAdjacentActionsAndFlipsOnSecondaryScreens() {
+        let screen = NSRect(x: -1440, y: -150, width: 1440, height: 860)
+        for width in [32, 38, 172] {
+            for x in [-1438, -730, -180] {
+                for y in [-147, 250, 669] {
+                    for right in [true, false] {
+                        let button = NSRect(x: x, y: y, width: width, height: 36)
+                        let menu = AddMenuPlacement.frame(button: button, menu: .init(width: 204, height: 86),
+                                                          screen: screen, leadingRail: right)
+                        #expect(screen.contains(menu))
+                        #expect(!menu.intersects(button.insetBy(dx: 0, dy: -40)))
+                        if x == -730 { #expect(right ? menu.minX == button.maxX + 6 : menu.maxX == button.minX - 6) }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func desktopTriggerSkipsResizeRimAndCorners() {
+        let bounds = NSRect(x: 0, y: 0, width: 540, height: 440)
+        for x in 0...12 {
+            let inside = DesktopSidebar.triggerContains(.init(x: x, y: 200), in: bounds)
+            #expect(inside == (4..<10).contains(x))
+        }
+        #expect(!DesktopSidebar.triggerContains(.init(x: 6, y: 1), in: bounds))
+        #expect(!DesktopSidebar.triggerContains(.init(x: 6, y: 438), in: bounds))
+    }
+
+    @Test func transientSidebarNeverChangesPreferencesOrSurvivesNavigation() async throws {
+        try await fixture { c, _, defaults in
+            c.switchMode(to: .window, animated: false)
+            let sidebar = c.workspaceWindow.sidebar
+            let frame = sidebar.button.frame
+            sidebar.toggle()
+            #expect(!c.presentation.sidebarExpanded && sidebar.button.frame == frame)
+            #expect(sidebar.button.accessibilityLabel() == tr("Show Sidebar"))
+            c.presentation.sidebarPeeking = true
+            c.setActionMenuPresented(true)
+            #expect(!sidebar.cancelIfPossible() && c.presentation.sidebarPeeking)
+            c.setActionMenuPresented(false)
+            sidebar.clicked(at: .init(x: 520, y: 80))
+            #expect(!c.presentation.sidebarPeeking && !c.presentation.sidebarExpanded)
+            c.presentation.sidebarPeeking = true
+            c.store.selection = .threads
+            #expect(!c.presentation.sidebarPeeking && !WindowPresentation(defaults: defaults).sidebarExpanded)
+            c.presentation.sidebarPeeking = true
+            sidebar.toggle()
+            #expect(c.presentation.sidebarExpanded && !c.presentation.sidebarPeeking)
+            #expect(sidebar.button.frame == frame && sidebar.button.accessibilityLabel() == tr("Hide Sidebar"))
+            sidebar.toggle()
+            c.presentation.sidebarPeeking = true
+            c.switchMode(to: .edge, animated: false)
+            #expect(!c.presentation.sidebarPeeking && !c.presentation.sidebarExpanded)
+            c.switchMode(to: .window, animated: false)
+            #expect(!c.presentation.sidebarPeeking && !WindowPresentation(defaults: defaults).sidebarExpanded)
+        }
     }
 
     @Test func framesRecoverOnASmallerDisplay() {

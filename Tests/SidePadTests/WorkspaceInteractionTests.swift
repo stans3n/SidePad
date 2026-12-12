@@ -134,6 +134,8 @@ struct WorkspaceInteractionTests {
         content.webView(view, didStartProvisionalNavigation: next)
         content.webView(view, didFail: next, withError: offline)
         #expect(!content.isLoading && content.loadError?.contains("offline") == true)
+        content.retry(WebItem(name: "Fixture", url: WebContent.initialURL))
+        #expect(content.loadError == nil && content.webView === view)
         content.sleep(id)
         #expect(content.loadError == nil && content.webView == nil)
     }

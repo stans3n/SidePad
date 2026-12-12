@@ -24,6 +24,7 @@ final class SettingsPresenter: NSObject, ObservableObject, NSWindowDelegate {
         guard let owner, !busy, !composing, !owner.activeWindow.hasMarkedInput,
               NSApp.modalWindow == nil, !owner.panelInteractionActive else { NSSound.beep(); return }
         if !isOpen && inline && !owner.store.documents.flushAll() { return }
+        owner.workspaceWindow.sidebar.dismiss()
         if let page { navigation.page = page }
         if !isOpen {
             if inline { captureWorkspaceFocus() }

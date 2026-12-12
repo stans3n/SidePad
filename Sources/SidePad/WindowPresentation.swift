@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 enum WorkspaceMode: String { case window, edge }
@@ -6,11 +7,6 @@ enum LaunchPresentation: String { case last, window, edge }
 
 enum DesktopLayout {
     static let expanded: CGFloat = 192
-    static let collapsed: CGFloat = 82
-    static func canExpand(_ width: CGFloat) -> Bool { width - expanded >= 510 }
-    static func sidebarWidth(_ width: CGFloat, preferred: Bool) -> CGFloat {
-        preferred && canExpand(width) ? expanded : collapsed
-    }
     static func split(_ mode: WorkspaceMode, contentWidth: CGFloat) -> Bool {
         mode == .window && contentWidth >= 680
     }
@@ -46,6 +42,10 @@ final class WindowPresentation: ObservableObject {
     @Published var sidebarExpanded: Bool {
         didSet { defaults.set(sidebarExpanded, forKey: Key.sidebar) }
     }
+    var sidebarWidth: CGFloat { mode == .window && sidebarExpanded ? DesktopLayout.expanded : 0 }
+    @Published var sidebarPeeking = false
+    @Published var titleInset: CGFloat = 34
+    let websiteControls = PassthroughSubject<Void, Never>()
     @Published var waitingForInput = false
     @Published var launch: LaunchPresentation {
         didSet { defaults.set(launch.rawValue, forKey: Key.launch) }

@@ -288,6 +288,14 @@ struct AdaptiveWorkspaceTests {
             window.sendEvent(key)
             try await settle(c)
             #expect(c.settings.navigation.page == .ai && categories.selectedSegment == 2)
+            for code: UInt16 in [123, 49] {
+                let press = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: code == 49 ? " " : "\u{f702}", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+                window.sendEvent(press)
+            }
+            try await settle(c)
+            #expect(c.settings.navigation.page == .notion && categories.selectedSegment == 1)
             #expect(window.firstResponder === categories && c.settings.host === host && count() == 0)
         }
     }

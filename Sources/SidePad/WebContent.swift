@@ -199,7 +199,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === self.webView else { return }
-        NSLog("Side Pad web content process terminated")
+        NSLog("SidePad web content process terminated")
         webView.reload()
     }
 }

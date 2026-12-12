@@ -4,10 +4,11 @@ import AppKit
 /// The controller only has a mount point. The one SwiftUI tree travels with the user.
 @MainActor
 final class WorkspaceWindow: NSObject, NSWindowDelegate {
-    let window = NSWindow(contentRect: .zero,
+    let window = DesktopWindow(contentRect: .zero,
                           styleMask: [.titled, .resizable, .miniaturizable, .closable, .fullSizeContentView],
                           backing: .buffered, defer: true)
     let mount = NSView()
+    private(set) lazy var sidebar = DesktopSidebar(window: window, presentation: preferences)
     let undo = UndoManager()
     private let preferences: WindowPresentation
     private var adjusting = false
@@ -31,6 +32,7 @@ final class WorkspaceWindow: NSObject, NSWindowDelegate {
         window.collectionBehavior = [.fullScreenPrimary]
         window.contentView = mount
         window.delegate = self
+        sidebar.layout()
     }
 
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undo }
@@ -65,6 +67,7 @@ final class WorkspaceWindow: NSObject, NSWindowDelegate {
     func show() {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        sidebar.layout()
     }
 
     func rememberFrame() {
@@ -94,9 +97,23 @@ final class WorkspaceWindow: NSObject, NSWindowDelegate {
     }
     func windowDidEndLiveResize(_ notification: Notification) { rememberFrame() }
     func windowDidMove(_ notification: Notification) { rememberFrame() }
-    func windowDidResize(_ notification: Notification) { rememberFrame() }
+    func windowDidResize(_ notification: Notification) {
+        sidebar.layout()
+        rememberFrame()
+    }
+    func windowDidBecomeKey(_ notification: Notification) { sidebar.layout() }
+    func windowDidResignKey(_ notification: Notification) {
+        sidebar.suspend()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.window.isKeyWindow, !self.sidebar.interactionActive() else { return }
+            self.sidebar.dismiss()
+        }
+    }
+    func windowWillClose(_ notification: Notification) { sidebar.dismiss() }
+    func windowWillStartLiveResize(_ notification: Notification) { sidebar.dismiss() }
     func windowWillEnterFullScreen(_ notification: Notification) {
         rememberFrame()
+        sidebar.dismiss()
         changingFullScreen = true
     }
     func windowWillExitFullScreen(_ notification: Notification) { changingFullScreen = true }
@@ -106,6 +123,7 @@ final class WorkspaceWindow: NSObject, NSWindowDelegate {
     func windowDidFailToExitFullScreen(_ window: NSWindow) { changingFullScreen = false }
     private func finishFullScreen() {
         changingFullScreen = false
+        sidebar.layout()
         DispatchQueue.main.async { [weak self] in self?.didChangeFullScreen?() }
     }
 }

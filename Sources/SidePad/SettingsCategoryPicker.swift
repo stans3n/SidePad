@@ -25,8 +25,10 @@ struct SettingsChoices<Value: Hashable>: View {
     var body: some View {
         let labels = choices.map(\.1)
         let current = choices.firstIndex { $0.0 == selection } ?? 0
-        SegmentHost(title: title, labels: labels, selected: current) { selection = choices[$0].0 }
+        SegmentHost(title: title, labels: labels, selected: current,
+                    hover: { hovered = $0 }, choose: { selection = choices[$0].0 })
             .frame(height: category ? 36 : 32)
+            .clipShape(Capsule().inset(by: 1))
             .overlay {
                 GeometryReader { proxy in
                     let width = proxy.size.width / CGFloat(choices.count)
@@ -51,19 +53,9 @@ struct SettingsChoices<Value: Hashable>: View {
                         }
                     }
                     .background(category ? Color.clear : PadStyle.press, in: Capsule())
-                    .background(PadStyle.document)
+                    .background(PadStyle.document, in: Capsule())
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
-            }
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.onContinuousHover { phase in
-                        switch phase {
-                        case let .active(point): hovered = Int(point.x * CGFloat(choices.count) / max(1, proxy.size.width))
-                        case .ended: hovered = nil
-                        }
-                    }
-                }
             }
             .transaction { $0.animation = nil }
     }
@@ -73,6 +65,7 @@ private struct SegmentHost: NSViewRepresentable {
     let title: String
     let labels: [String]
     let selected: Int
+    let hover: (Int?) -> Void
     let choose: (Int) -> Void
 
     func makeNSView(context: Context) -> NSView {
@@ -97,12 +90,29 @@ private struct SegmentHost: NSViewRepresentable {
             control.setLabel(label, forSegment: i)
         }
         if control.selectedSegment != selected { control.selectedSegment = selected }
+        control.hover = hover
         control.choose = choose
     }
 }
 
 final class SettingsSegments: NSSegmentedControl {
     var choose: ((Int) -> Void)?
+    var hover: ((Int?) -> Void)?
+    private var pointerArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerArea { removeTrackingArea(pointerArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
+            .mouseEnteredAndExited, .mouseMoved], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        pointerArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hover?(hit(event)) }
+    override func mouseMoved(with event: NSEvent) { hover?(hit(event)) }
+    override func mouseExited(with event: NSEvent) { hover?(nil) }
+
     private var pressed: Int?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

@@ -64,7 +64,7 @@ struct SettingsView: View {
             if inline {
                 Button(action: back) {
                     HStack(spacing: 3) {
-                        Image(systemName: "chevron.left")
+                        Image(systemName: "chevron.left").accessibilityHidden(width >= 440)
                         if width >= 440 { Text(tr("Back")) }
                     }.padding(.horizontal, 6).frame(minWidth: 28, minHeight: 32)
                         .accessibilityLabel(tr("Back"))
