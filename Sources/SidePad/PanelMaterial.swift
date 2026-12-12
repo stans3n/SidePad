@@ -11,7 +11,7 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
 /// One native surface owns the whole panel. No opaque container behind its corners.
 @MainActor
 enum PanelMaterial {
-    static let cornerRadius: CGFloat = 20
+    static let cornerRadius = PadStyle.panelRadius
 
     static func make(content: NSView) -> NSView {
         content.wantsLayer = true
@@ -25,6 +25,11 @@ enum PanelMaterial {
             glass.style = .regular
             // AppKit requires contentView: arbitrary subviews can sit behind glass.
             glass.contentView = content
+            // The window server derives the outer shadow from the root layer.
+            // Rounding only contentView leaves a square outline on light desktops.
+            glass.wantsLayer = true
+            glass.layer?.cornerRadius = cornerRadius
+            glass.layer?.masksToBounds = true
             return glass
         }
         let surface = PanelSurface(frame: .zero)
@@ -46,7 +51,7 @@ final class PanelSurface: NSVisualEffectView {
         layer?.backgroundColor = NSColor.clear.cgColor
         layer?.cornerRadius = PanelMaterial.cornerRadius
         layer?.masksToBounds = true
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = PadStyle.outline
         updateOutline()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -70,7 +75,7 @@ final class PanelSurface: NSVisualEffectView {
     }
     // One small stretchable mask, reused throughout resizing. AppKit stretches
     // only its opaque centre; all four corner alpha shapes remain unchanged.
-    private static let standardMask = makeMask(size: NSSize(width: 41, height: 41), radius: 20)
+    private static let standardMask = makeMask(size: NSSize(width: 41, height: 41), radius: PanelMaterial.cornerRadius)
     static func roundedMask(size: NSSize) -> NSImage? {
         guard size.width > 0, size.height > 0 else { return nil }
         if size.width >= 41 && size.height >= 41 { return standardMask }

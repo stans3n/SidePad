@@ -1,0 +1,57 @@
+Baseline dd069709
+sh scripts/test.sh
+➜ Test syntheticScenariosUsingExistingConfiguration() skipped.
+✔ Suite ThreadsV2LiveProbeTests passed after 0.001 seconds.
+✔ Suite ThreadOverviewTests passed after 0.005 seconds.
+✔ Suite ProgressTimelineTests passed after 0.042 seconds.
+✔ Suite ProjectMemoryViewTests passed after 0.205 seconds.
+✔ Suite PanelMaterialTests passed after 0.315 seconds.
+✔ Suite ProviderReadinessTests passed after 0.426 seconds.
+➜ Test liveCodexSyntheticParse() skipped.
+✔ Suite AIProviderTests passed after 0.458 seconds.
+✔ Suite ThreadsViewStateTests passed after 1.359 seconds.
+✔ Suite MemorySyncTests passed after 1.732 seconds.
+✔ Suite ProgressStorageTests passed after 4.354 seconds.
+✔ Suite ProgressWorkflowTests passed after 4.390 seconds.
+✔ Suite CaptureConfirmationTests passed after 4.391 seconds.
+✔ Suite IntentV2Tests passed after 4.622 seconds.
+✔ Suite ThreadStorageTests passed after 4.641 seconds.
+✔ Suite AttachmentTests passed after 5.151 seconds.
+✔ Suite CheckpointStorageTests passed after 5.187 seconds.
+✔ Suite IntentTests passed after 5.381 seconds.
+✔ Suite SidePadTests passed after 6.012 seconds.
+✔ Test run with 178 tests in 18 suites passed after 6.012 seconds.
+
+Final working tree
+sh scripts/test.sh
+➜ Test syntheticScenariosUsingExistingConfiguration() skipped.
+✔ Suite ThreadsV2LiveProbeTests passed after 0.001 seconds.
+✔ Suite ThreadOverviewTests passed after 0.006 seconds.
+✔ Test returnToBrowserRestoresQueryAndCreationHasVisibleSelection() passed after 0.031 seconds.
+✔ Suite ProgressTimelineTests passed after 0.041 seconds.
+✔ Test entryDraftsClearOnlyAfterSuccessfulWrite() passed after 0.026 seconds.
+✔ Test checkpointDraftRetainsOriginalSnapshotAndRetryIdentity() passed after 0.112 seconds.
+✔ Test materialMaskExcludesAllFourCornersAfterResize() passed after 0.214 seconds.
+✔ Suite ProjectMemoryViewTests passed after 0.214 seconds.
+✔ Test taskDetailsAndTitleCommitTogether() passed after 0.051 seconds.
+✔ Test hostingViewAcceptsFirstClickAndNativeSurfaceKeepsContent() passed after 0.253 seconds.
+✔ Suite PanelMaterialTests passed after 0.467 seconds.
+✔ Test websiteNoticesFollowCurrentNavigationOnly() passed after 0.252 seconds.
+➜ Test liveCodexSyntheticParse() skipped.
+✔ Suite AIProviderTests passed after 0.475 seconds.
+✔ Test motionIsBoundedAndHonoursReduction() passed after 0.119 seconds.
+✔ Suite ProviderReadinessTests passed after 0.593 seconds.
+✔ Suite ThreadsViewStateTests passed after 1.244 seconds.
+✔ Test liveReversalResizeAndReducedMotion() passed after 1.073 seconds.
+✔ Suite WorkspaceInteractionTests passed after 1.667 seconds.
+✔ Suite MemorySyncTests passed after 1.704 seconds.
+✔ Suite ProgressStorageTests passed after 4.579 seconds.
+✔ Suite ProgressWorkflowTests passed after 4.579 seconds.
+✔ Suite CaptureConfirmationTests passed after 4.585 seconds.
+✔ Suite IntentV2Tests passed after 4.804 seconds.
+✔ Suite AttachmentTests passed after 5.172 seconds.
+✔ Suite ThreadStorageTests passed after 5.219 seconds.
+✔ Suite CheckpointStorageTests passed after 5.321 seconds.
+✔ Suite IntentTests passed after 5.567 seconds.
+✔ Suite SidePadTests passed after 6.283 seconds.
+✔ Test run with 185 tests in 19 suites passed after 6.284 seconds.

@@ -144,7 +144,7 @@ final class ThreadsCoordinator: ObservableObject {
             if !legacyOffline { settings.recordCaptureSuccess() }
             try stagePlan(plan, rawInput: text, now: now, timeZone: timeZone)
         } catch is CancellationError {
-            if requestID == id { feedback = "已取消，未应用操作。" }
+            if requestID == id { feedback = "Cancelled. No changes applied." }
         } catch {
             if requestID == id {
                 if !legacyOffline, settings.provider == providerKind, settings.verifiedAt == verifiedAt { settings.recordCaptureFailure(error) }
@@ -160,13 +160,13 @@ final class ThreadsCoordinator: ObservableObject {
         let prepared = try IntentValidator.prepare(plan, threads: threads.threads, tasks: workspace.tasks,
             selectedThreadID: selectedThreadID, now: now, timeZone: timeZone, rawInput: rawInput)
         pending = prepared; pendingPlan = plan; pendingSummary = prepared.summary; pendingPreview = prepared.preview
-        feedback = "请检查操作预览后确认。确认前不会写入数据。"
+        feedback = nil // The dedicated review page explains when changes are applied.
     }
 
     func cancel() {
         parsingTask?.cancel(); parsingTask = nil; requestID = nil; isLoading = false
         discardPending()
-        feedback = "已取消，未应用操作。"
+        feedback = "Cancelled. No changes applied."
     }
 
     func confirmPending() throws {
@@ -186,7 +186,7 @@ final class ThreadsCoordinator: ObservableObject {
         undoStack.append(committed)
         if undoStack.count > 20 { undoStack.removeFirst() }
         canUndo = true; errorMessage = nil
-        feedback = "已应用确认的更改，可撤销。"
+        feedback = "Changes saved"
         if let first = prepared.createdThreadIDs.first { selectedThreadID = first }
     }
 
@@ -219,7 +219,7 @@ final class ThreadsCoordinator: ObservableObject {
         try ActionExecutor.apply(reversal, workspace: workspace, threads: threads, allowActivityRemoval: true)
         undoStack.removeLast(); canUndo = !undoStack.isEmpty
         if let selectedThreadID, !threads.threads.contains(where: { $0.id == selectedThreadID }) { self.selectedThreadID = nil }
-        feedback = "已撤销。"; errorMessage = nil
+        feedback = "Changes undone"; errorMessage = nil
     }
 
     /// A user-submitted log uses one stable ID so retrying a successful form cannot append twice.
@@ -240,7 +240,7 @@ final class ThreadsCoordinator: ObservableObject {
                   existing.snapshot == snapshot, existing.source == .manual else {
                 throw IntentError.invalid("This progress ID already belongs to a different entry.")
             }
-            feedback = "这条进展已保存。"; return
+            feedback = "Progress already saved"; return
         }
         guard taskID == nil || (task != nil && task == expectedTask && task?.threadID == threadID),
               threadID == nil || (thread != nil && thread == expectedThread) else { throw IntentError.stale }
@@ -269,7 +269,7 @@ final class ThreadsCoordinator: ObservableObject {
             beforeTasks: workspace.tasks, afterTasks: updatedTasks, requiresConfirmation: true,
             summary: note, createdThreadIDs: [])
         try execute(prepared, confirmed: true)
-        feedback = "进展已保存，可撤销。"
+        feedback = "Progress saved"
     }
 
     func resumeThread(_ id: UUID) throws -> String {

@@ -38,6 +38,7 @@ final class AISettingsStore: ObservableObject {
 
     private func invalidateVerification() {
         configurationRevision = UUID()
+        status = nil
         verifiedAt = nil; verifiedConfiguration = nil
         defaults.removeObject(forKey: prefix + "verifiedAt")
         defaults.removeObject(forKey: prefix + "verifiedConfiguration")
@@ -79,14 +80,14 @@ final class AISettingsStore: ObservableObject {
         try credentials.saveAPIKey(key)
         invalidateVerification()
         apiKeyConfigured = true
-        status = "API Key 已保存到 macOS 钥匙串。"
+        status = "API key saved in macOS Keychain."
     }
 
     func removeAPIKey() throws {
         try credentials.removeAPIKey()
         invalidateVerification()
         apiKeyConfigured = false
-        status = "API Key 已从 macOS 钥匙串删除。"
+        status = "API key removed from macOS Keychain."
     }
 
     func makeProvider() throws -> any AIProvider {
@@ -96,7 +97,7 @@ final class AISettingsStore: ObservableObject {
             return DeepSeekProvider(apiKey: key, baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
                                     model: model.trimmingCharacters(in: .whitespacesAndNewlines), timeout: timeout)
         case .codexCLI: return CodexCLIProvider(executablePath: codexPath, timeout: timeout)
-        case .offline: throw AIProviderError.invalidConfiguration("离线解析由 Threads 工作区直接提供。")
+        case .offline: throw AIProviderError.invalidConfiguration("AI Capture needs a verified provider.")
         }
     }
 
@@ -110,15 +111,15 @@ final class AISettingsStore: ObservableObject {
             guard let self else { return }
             defer { self.isTesting = false; self.testTask = nil }
             do {
-                if self.provider == .offline { self.status = "离线模式无需网络或密钥。"; return }
+                if self.provider == .offline { self.status = "Offline mode requires no connection or key."; return }
                 let provider = try self.makeProvider()
                 let result = try await provider.parse(AIParseRequest(input: "Add a standalone task titled Connection test. Do not use any tools.", contextJSON: "{\"threads\":[],\"tasks\":[]}"))
                 let plan = try IntentValidator.decode(result)
                 _ = try IntentValidator.prepare(plan, threads: [], tasks: [], selectedThreadID: nil)
                 guard testedConfiguration == self.configuration, testedRevision == self.configurationRevision, !Task.isCancelled else { return }
                 self.recordCaptureSuccess()
-                self.status = "连接成功，已收到有效的结构化响应；未创建任何任务。"
-            } catch is CancellationError { self.status = "连接测试已取消。" }
+                self.status = "Received a valid response. No tasks were created."
+            } catch is CancellationError { self.status = "Connection test cancelled." }
             catch {
                 if testedRevision == self.configurationRevision { self.recordCaptureFailure(error); self.status = error.localizedDescription }
             }
@@ -140,7 +141,7 @@ final class AISettingsStore: ObservableObject {
                 self.recordCaptureSuccess()
                 self.status = message
             }
-            catch is CancellationError { self.status = "检查已取消。" }
+            catch is CancellationError { self.status = "Check cancelled." }
             catch {
                 if testedRevision == self.configurationRevision { self.recordCaptureFailure(error); self.status = error.localizedDescription }
             }

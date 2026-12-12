@@ -28,6 +28,15 @@ struct PanelMaterialTests {
         if #available(macOS 26, *) {
             #expect((surface as? NSGlassEffectView)?.contentView === host)
             #expect((surface as? NSGlassEffectView)?.cornerRadius == PanelMaterial.cornerRadius)
+            // Window-only captures omit the native shadow. The outer layer, not
+            // just the hosting view, must clip that outline even after resizing.
+            for size in [CGSize(width: 280, height: 280), CGSize(width: 540, height: 640)] {
+                surface.setFrameSize(size)
+                surface.layoutSubtreeIfNeeded()
+                #expect(surface.layer?.masksToBounds == true)
+                #expect(surface.layer?.cornerRadius == PanelMaterial.cornerRadius)
+                #expect(host.layer?.masksToBounds == true)
+            }
         } else { #expect(surface is PanelSurface) }
     }
 }

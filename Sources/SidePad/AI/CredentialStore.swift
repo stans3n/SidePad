@@ -37,7 +37,7 @@ struct CredentialStore {
     func saveAPIKey(_ value: String) throws {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, key.utf8.count <= 8192, !key.contains("\n"), !key.contains("\r") else {
-            throw AIProviderError.invalidConfiguration("API Key 不能为空或包含换行。")
+            throw AIProviderError.invalidConfiguration("Enter a nonempty API key without line breaks.")
         }
         let values = [kSecValueData as String: Data(key.utf8)]
         var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)

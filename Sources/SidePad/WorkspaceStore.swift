@@ -321,7 +321,11 @@ final class WorkspaceStore: ObservableObject {
     }
     func setSize(_ size: CGSize, for presentation: WorkspacePresentation) {
         guard size.width.isFinite, size.width > 0 else { return }
-        if presentation == .today { todayWidth = size.width; return }
+        if presentation == .today {
+            if todayWidth != size.width { todayWidth = size.width }
+            return
+        }
+        guard size != self.size(for: presentation) else { return }
         guard size.height.isFinite, size.height > 0 else { return }
         switch presentation {
         case .today: break
@@ -356,11 +360,14 @@ final class WorkspaceStore: ObservableObject {
     var inboxTasks: [TaskItem] { tasks.filter { !$0.isCompleted && !$0.isToday }.sorted { $0.sortOrder < $1.sortOrder } }
     var completedTasks: [TaskItem] { tasks.filter(\.isCompleted).sorted { $0.sortOrder < $1.sortOrder } }
 
-    func addTask(_ title: String, toToday: Bool) {
-        guard !isReadOnly else { return }
+    @discardableResult
+    func addTask(_ title: String, toToday: Bool) -> Bool {
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
+        guard !isReadOnly, !value.isEmpty else { return false }
+        do { try verifyPersistence() }
+        catch { persistenceError = error.localizedDescription; return false }
         tasks.append(TaskItem(title: value, todayDate: toToday ? Date() : nil, sortOrder: nextOrder()))
+        return !isReadOnly
     }
 
     func updateTask(_ id: UUID, title: String) {
@@ -472,9 +479,10 @@ final class WorkspaceStore: ObservableObject {
         return updated
     }
 
-    func editTask(_ id: UUID, threadID: UUID?, parentTaskID: UUID?, dueDate: Date?, priority: Int?) throws {
+    func editTask(_ id: UUID, threadID: UUID?, parentTaskID: UUID?, dueDate: Date?, priority: Int?, title: String? = nil) throws {
         var updated = try tasksLinking(id, to: threadID, parentTaskID: parentTaskID)
         guard let index = updated.firstIndex(where: { $0.id == id }) else { throw TaskLinkError.invalid("Task no longer exists.") }
+        if let title { updated[index].title = title.trimmingCharacters(in: .whitespacesAndNewlines) }
         updated[index].dueDate = dueDate
         updated[index].priority = priority == 0 ? nil : priority
         try replaceTasks(updated)
@@ -507,10 +515,9 @@ final class WorkspaceStore: ObservableObject {
         guard let index = updated.firstIndex(where: { $0.id == id }) else { return }
         updated[index].todayDate = inToday ? Date() : nil
         // Use fresh global orders so every section remains stable after a move or restart.
-        for (offset, taskID) in ordered.enumerated() {
-            if let taskIndex = updated.firstIndex(where: { $0.id == taskID }) {
-                updated[taskIndex].sortOrder = start + offset
-            }
+        let orders = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element, start + $0.offset) })
+        for index in updated.indices {
+            if let order = orders[updated[index].id] { updated[index].sortOrder = order }
         }
         draggedTaskID = nil
         hoveredTaskSection = nil
@@ -529,9 +536,10 @@ final class WorkspaceStore: ObservableObject {
             let otherID = section[source + offset].id
             guard let first = tasks.firstIndex(where: { $0.id == id }),
                   let second = tasks.firstIndex(where: { $0.id == otherID }) else { return }
-            let order = tasks[first].sortOrder
-            tasks[first].sortOrder = tasks[second].sortOrder
-            tasks[second].sortOrder = order
+            var updated = tasks
+            updated[first].sortOrder = tasks[second].sortOrder
+            updated[second].sortOrder = tasks[first].sortOrder
+            tasks = updated
         }
     }
 

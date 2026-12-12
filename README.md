@@ -2,7 +2,7 @@
 
 SidePad is a native macOS menu bar app that opens a workspace at the edge of your screen. Use it to check today's tasks, open a saved website, or pick up a project from the last checkpoint while keeping your main app in view.
 
-<img src="docs/images/sidepad-overview.png" width="420" alt="SidePad's Threads workspace showing a saved checkpoint, the next step, and linked tasks in a demo project">
+<img src="docs/ui-audit/after/resume.png" width="420" alt="SidePad's Threads workspace showing a saved checkpoint, the next step, and linked tasks in a demo project">
 
 ## Key Features
 
@@ -31,6 +31,8 @@ open '.build/SidePad Threads.app'
 
 Click the SidePad menu bar icon to open the panel. Use the rail to switch between Today, Tasks, Threads, and saved websites. In Threads, open or create a project, set a next step, and choose **Checkpoint** when you pause. Manual tasks and checkpoints work without an account or API key.
 
+In Threads, press **⌘F** to find a project, **Return** to open the first match and **⌘[** to go back. **⌘S** saves a project draft. **⌘Return** saves an open checkpoint or submits a focused AI Capture field for review. Drag the bottom edge of a docked workspace to resize it. Today fits its content and has a separate width control.
+
 To try the projects shown above with an isolated offline demo library, run:
 
 ```sh
@@ -44,7 +46,9 @@ Run `sh scripts/test.sh` for the Swift Testing suite. The default suite uses fix
 
 - **Current.** The edge panel, task lists, saved sites, and local Threads V2 workflow are available in this prototype. The app is built locally from source.
 - **Experimental.** AI capture includes a connection check and an explicit apply step. Provider tests use mock responses for this snapshot. The Notion adapter is covered by fixture tests and has no account connection flow in the app yet.
-- **Next.** Add a reviewed Notion connection and verify real sync. Expand keyboard navigation and multi-display testing for the edge panel.
+- **Next.** Expand multi-display and accessibility testing for the edge panel. The [Daily Planner and Notion roadmap](docs/ui-audit/roadmap.md) is a proposal only.
+
+See the [interface audit, design system, before and after screenshots, and test results](docs/ui-audit/README.md) for the current native workspace.
 
 ## License
 

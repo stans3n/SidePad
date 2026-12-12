@@ -10,11 +10,11 @@ struct AttachmentSettingsView: View {
     private let presets = [1, 3, 7, 14, 30]
 
     var body: some View {
-        Section("Threads Attachments") {
+        Section("Temporary copies") {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Attachment Storage Location")
+                Text("Storage folder")
                 Text(store.storagePath)
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    .font(PadStyle.secondary).foregroundStyle(.secondary).textSelection(.enabled)
                     .lineLimit(3)
                 HStack {
                     Button("Choose Folder…") { chooseFolder() }
@@ -23,9 +23,9 @@ struct AttachmentSettingsView: View {
                 }
                 .disabled(store.isImporting || store.isCaptureActive)
                 Text("New imports use this location. Existing copies remain registered in their original managed folders until expiry. Originals and Linked Resources are never removed.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
-            Picker("Automatically Delete Temporary Attachments", selection: Binding(
+            Picker("Remove copies", selection: Binding(
                 get: { usingCustomDays ? -1 : store.retentionDays ?? 0 },
                 set: { value in
                     usingCustomDays = value == -1
@@ -48,16 +48,16 @@ struct AttachmentSettingsView: View {
             HStack {
                 Button("Clean Up Now…") { confirmingCleanup = true }
                     .disabled(store.isImporting || store.eligibleCleanupCount == 0)
-                Text("\(store.eligibleCleanupCount) expired copies eligible")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("\(store.eligibleCleanupCount) expired copies")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
             Text("Temporary copies stay local. Only bounded, redacted extracted text is sent to the selected AI provider when you submit. Images use local OCR text only.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(PadStyle.secondary).foregroundStyle(.secondary)
             if let message = localError ?? store.errorMessage {
-                Text(message).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                Text(message).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled)
             }
             if let message = store.cleanupMessage {
-                Text(message).font(.caption).foregroundStyle(.secondary)
+                Text(message).font(PadStyle.secondary).foregroundStyle(.secondary)
             }
         }
         .onAppear {

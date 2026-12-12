@@ -56,12 +56,12 @@ struct CodexCLIProvider: AIProvider {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let (_, _) = try await capabilities(directory: directory)
-        return "已检测到 Codex CLI 和登录状态；请用“测试连接”验证受限解析。"
+        return "Codex CLI and login detected. Use Test Connection to verify parsing."
     }
 
     func parse(_ request: AIParseRequest) async throws -> Data {
         guard timeout.isFinite, timeout > 0, timeout <= 300 else {
-            throw AIProviderError.invalidConfiguration("Codex 超时时间必须在 0–300 秒之间。")
+            throw AIProviderError.invalidConfiguration("Codex timeout must be between 0 and 300 seconds.")
         }
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -79,7 +79,7 @@ struct CodexCLIProvider: AIProvider {
         guard result.status == 0 else {
             let diagnostic = String(decoding: result.stderr, as: UTF8.self)
             if diagnostic.contains("unknown configuration field") || diagnostic.contains("Unknown feature") {
-                throw AIProviderError.cliUnsupported("当前 CLI 不支持所需的工具禁用配置；未降低安全限制")
+                throw AIProviderError.cliUnsupported("This CLI cannot disable the required tools")
             }
             throw AIProviderError.cliFailed(result.status)
         }
@@ -88,7 +88,7 @@ struct CodexCLIProvider: AIProvider {
             guard let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                   let item = event["item"] as? [String: Any], let type = item["type"] as? String else { continue }
             guard ["agent_message", "reasoning"].contains(type) else {
-                throw AIProviderError.cliUnsupported("CLI 尝试使用解析范围之外的工具")
+                throw AIProviderError.cliUnsupported("The CLI tried to use a tool outside the parsing scope")
             }
         }
         guard let size = try? output.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), size.isRegularFile == true,
@@ -99,14 +99,14 @@ struct CodexCLIProvider: AIProvider {
 
     private func temporaryDirectory() throws -> URL {
         guard !Self.isAppSandboxed else {
-            throw AIProviderError.cliUnsupported("当前 SidePad 使用 App Sandbox，外部 CLI 功能未开放")
+            throw AIProviderError.cliUnsupported("External CLI access is unavailable in App Sandbox")
         }
         // Managed configuration can add compulsory hooks or MCP servers. This prototype refuses it.
         let managedFiles = ["/etc/codex/config.toml", "/etc/codex/managed_config.toml", "/etc/codex/requirements.toml",
                             "/Library/Managed Preferences/com.openai.codex.plist",
                             "/Library/Managed Preferences/com.openai.chat.plist"]
         if managedFiles.contains(where: FileManager.default.fileExists(atPath:)) {
-            throw AIProviderError.cliUnsupported("检测到受管理的 Codex 配置，无法确认工具已全部关闭")
+            throw AIProviderError.cliUnsupported("Managed Codex settings prevent verification of tool restrictions")
         }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("SidePad-Intent-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -123,7 +123,7 @@ struct CodexCLIProvider: AIProvider {
         let helpText = String(decoding: help.stdout, as: UTF8.self)
         let required = ["--output-schema", "--output-last-message", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--sandbox", "--strict-config"]
         guard help.status == 0, required.allSatisfy(helpText.contains) else {
-            throw AIProviderError.cliUnsupported("CLI 缺少结构化输出或配置隔离选项，请更新 Codex")
+            throw AIProviderError.cliUnsupported("Update Codex to support structured output and isolated configuration")
         }
         let featureResult = try await run(["features", "list"])
         let features = String(decoding: featureResult.stdout, as: UTF8.self).split(separator: "\n").compactMap { line -> String? in
@@ -133,12 +133,12 @@ struct CodexCLIProvider: AIProvider {
             return String(key)
         }
         guard featureResult.status == 0, ["shell_tool", "apps", "plugins", "hooks", "memories", "multi_agent"].allSatisfy(features.contains) else {
-            throw AIProviderError.cliUnsupported("无法确认 CLI 的工具禁用能力")
+            throw AIProviderError.cliUnsupported("Couldn’t verify that CLI tools are disabled")
         }
         // Audited 0.142.0 still exposes view_image with every listed feature disabled.
         // Never rely on a prompt to prevent local-file reads. Unknown versions fail closed.
         guard features.contains("view_image") else {
-            throw AIProviderError.cliUnsupported("此 CLI 缺少本地图像工具的禁用能力，无法保证只读取提供的上下文")
+            throw AIProviderError.cliUnsupported("This CLI cannot disable local image access")
         }
         let auth = try await run(["login", "status"])
         let authText = String(decoding: auth.stdout + auth.stderr, as: UTF8.self)

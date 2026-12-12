@@ -63,7 +63,7 @@ enum ProgressTimelineProjection {
 }
 
 private enum ProgressPresentation: String, Identifiable {
-    case context
+    case context, log
     var id: String { rawValue }
 }
 
@@ -78,6 +78,9 @@ struct ThreadMemoryActions: View {
 
     var body: some View {
         Menu {
+            Button("Log Progress…") { presentation = .log }
+                .disabled(threads.isReadOnly || workspace.isReadOnly || viewState.isDirty(thread.id) || thread.status == .archived)
+            Divider()
             Button("Preview Context") { presentation = .context }
             Button("Copy Context") {
                 perform {
@@ -96,13 +99,13 @@ struct ThreadMemoryActions: View {
                     }
                 }
             }
-        } label: { Image(systemName: "ellipsis.circle").frame(width: 36, height: 36).contentShape(Rectangle()) }
+        } label: { Image(systemName: "square.and.arrow.up").padIcon("Progress and handoff") }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
-        .accessibilityLabel("Project context and handoff export")
+        .help("Log progress, preview or export context").accessibilityLabel("Progress and handoff")
         .sheet(item: $presentation) { mode in
             ProgressMemorySheet(target: .thread(thread.id), workspace: workspace, threads: threads,
                 coordinator: coordinator, viewState: viewState,
-                startInContext: mode == .context)
+                startLogging: mode == .log, startInContext: mode == .context)
         }
     }
 
@@ -148,7 +151,7 @@ struct ProgressMemorySheet: View {
         }
     }
     private var hasContextDraft: Bool { thread.map { viewState.isDirty($0.id) } ?? false }
-    private var canLog: Bool { !isMissing && !hasContextDraft && !workspace.isReadOnly && !threads.isReadOnly }
+    private var canLog: Bool { !isMissing && thread?.status != .archived && !hasContextDraft && !workspace.isReadOnly && !threads.isReadOnly }
     private var stations: [ProgressTimelineStation] {
         if let task { return ProgressTimelineProjection.task(task, threads: threads.threads) }
         if let thread { return ProgressTimelineProjection.thread(thread) }
@@ -170,12 +173,12 @@ struct ProgressMemorySheet: View {
             } else {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(title).font(.headline).lineLimit(2)
+                        Text(title).font(PadStyle.title).lineLimit(2)
                         Text(task == nil ? "Thread progress" : "Task progress")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(PadStyle.secondary).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Close") { dismiss() }.keyboardShortcut(context == nil ? .cancelAction : nil)
                 }
                 HStack(spacing: 10) {
                     Button("Log Progress…", action: beginLog).disabled(!canLog)
@@ -199,12 +202,14 @@ struct ProgressMemorySheet: View {
                     .disabled(isMissing)
                 }
                 .controlSize(.small)
-                if hasContextDraft {
+                if thread?.status == .archived {
+                    Text("Reopen this project to log progress.").font(PadStyle.secondary).foregroundStyle(.secondary)
+                } else if hasContextDraft {
                     Text("Showing saved context. Save or discard the Thread draft before logging progress.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(PadStyle.secondary).foregroundStyle(.secondary)
                 }
-                if let error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-                if let feedback { Text(feedback).font(.caption).foregroundStyle(.secondary) }
+                if let error { Text(error).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled) }
+                if let feedback { Text(feedback).font(PadStyle.secondary).foregroundStyle(.secondary) }
                 if isMissing {
                     Text("This item is no longer available. Close this view and reload the workspace.")
                         .foregroundStyle(.secondary)
@@ -213,7 +218,7 @@ struct ProgressMemorySheet: View {
                     HStack {
                         Text("Codex Handoff preview").font(.caption.weight(.semibold))
                         Spacer()
-                        Button("Back to History") { self.context = nil }.controlSize(.small)
+                        Button("Back to History") { self.context = nil }.controlSize(.small).keyboardShortcut(.cancelAction)
                     }
                     ScrollView {
                         Text(context).font(.system(.caption, design: .monospaced))
@@ -224,11 +229,11 @@ struct ProgressMemorySheet: View {
                         ScrollView { ProgressSnapshotFields(snapshot: currentSnapshot).padding(.top, 6) }
                             .frame(maxHeight: 160)
                     }
-                    .font(.caption)
+                    .font(PadStyle.secondary)
                     if let task {
                         HStack {
                             Text(task.isCompleted ? "Task is currently complete" : "Task is currently open")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(PadStyle.secondary).foregroundStyle(.secondary)
                             Spacer()
                             Button(task.isCompleted ? "Reopen Task" : "Complete Task") { workspace.toggleCompleted(task.id) }
                                 .controlSize(.small).disabled(workspace.isReadOnly)
@@ -238,17 +243,17 @@ struct ProgressMemorySheet: View {
                     if let thread, !thread.progressHistory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         DisclosureGroup("Earlier Markdown notes (unstructured)") {
                             ScrollView {
-                                Text(thread.progressHistory).font(.caption).textSelection(.enabled)
+                                Text(thread.progressHistory).font(PadStyle.secondary).textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .frame(maxHeight: 100)
                         }
-                        .font(.caption)
+                        .font(PadStyle.secondary)
                     }
                 }
             }
         }
-        .padding(18).frame(width: 440, height: 620)
+        .padding(PadStyle.dialogInset).frame(width: 440, height: min(620, (NSScreen.main?.visibleFrame.height ?? 700) - 60))
         .interactiveDismissDisabled(logDraft != nil)
         .onAppear {
             if case .thread = target { showCurrentState = true }
@@ -297,18 +302,19 @@ private struct ProgressLogForm: View {
     private var hasContextDraft: Bool { draft.thread.map { viewState.isDirty($0.id) } ?? false }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Log Progress").font(.headline)
+            Text("Log Progress").font(PadStyle.title)
             Text(draft.task?.title ?? draft.thread?.title ?? "")
-                .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            Text("Record what happened, then confirm the state to keep for next time. This saves a new history entry.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(2)
+            Text("Add a history entry with an optional snapshot of your progress.")
+                .font(PadStyle.secondary).foregroundStyle(.secondary)
             if draft.task != nil && draft.thread != nil {
-                Text("This saves a task snapshot. Use the Thread’s Log Progress action to update shared context.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("This updates the task only. Log progress on the project to update shared context.")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    field("Progress note", text: $draft.summary, placeholder: "What changed or what did you learn?", lines: 3...7)
+                    PadTextField(label: "Progress note", placeholder: "What changed or what did you learn?",
+                                 text: $draft.summary, lines: 3...7, initiallyFocused: draft.summary.isEmpty)
                     DisclosureGroup("Optional state and next steps", isExpanded: $showSnapshot) {
                         VStack(alignment: .leading, spacing: 10) {
                             field("Current State", text: $draft.snapshot.currentState, placeholder: "Where the work stands now")
@@ -318,14 +324,14 @@ private struct ProgressLogForm: View {
                         }
                         .padding(.top, 8)
                     }
-                    .font(.caption)
+                    .font(PadStyle.secondary)
                 }
             }
             if hasContextDraft {
                 Text("A Thread context draft is open. Your progress note is retained; save or discard that draft first.")
-                    .font(.caption).foregroundStyle(.red)
+                    .font(PadStyle.secondary).foregroundStyle(PadStyle.error)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let error { Text(error).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled) }
             HStack {
                 Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -336,13 +342,8 @@ private struct ProgressLogForm: View {
         }
     }
 
-    private func field(_ label: String, text: Binding<String>, placeholder: String,
-                       lines: ClosedRange<Int> = 2...5) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            TextField(placeholder, text: text, axis: .vertical)
-                .textFieldStyle(.roundedBorder).lineLimit(lines).accessibilityLabel(label)
-        }
+    private func field(_ label: String, text: Binding<String>, placeholder: String) -> some View {
+        PadTextField(label: label, placeholder: placeholder, text: text)
     }
     private func save() {
         guard !hasContextDraft else { return }
@@ -368,14 +369,14 @@ private struct ProgressTimelineView: View {
             HStack {
                 Text("Timeline").font(.caption.weight(.semibold))
                 Spacer()
-                Text("\(visible.count) of \(stations.count) stations").font(.caption2).foregroundStyle(.secondary)
+                Text("\(visible.count) of \(stations.count) stations").font(PadStyle.metadata).foregroundStyle(.secondary)
             }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if visible.count < stations.count {
                             Button("Load Earlier 50") { visibleLimit += 50 }
-                                .buttonStyle(.plain).font(.caption).padding(.bottom, 10)
+                                .buttonStyle(.plain).font(PadStyle.secondary).padding(.bottom, 10)
                         }
                         ForEach(visible) { station in
                             stationButton(station).id(station.id)
@@ -386,7 +387,8 @@ private struct ProgressTimelineView: View {
                 .frame(maxHeight: 200)
                 .onAppear { if let last = stations.last { proxy.scrollTo(last.id, anchor: .bottom) } }
                 .onChange(of: stations.last?.id) { old, new in
-                    if selectedID == nil || selectedID == old { selectedID = new }
+                    guard selectedID == nil || selectedID == old else { return }
+                    selectedID = new
                     if let new { proxy.scrollTo(new, anchor: .bottom) }
                 }
             }
@@ -396,14 +398,14 @@ private struct ProgressTimelineView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(selected.title).font(.callout.weight(.semibold)).textSelection(.enabled)
                         Text(ProgressTimestamp.format(selected.timestamp))
-                            .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
+                            .font(PadStyle.metadata).foregroundStyle(.secondary).textSelection(.enabled)
                         if let event = selected.event {
-                            Text("Source: \(sourceLabel(event.source))").font(.caption).foregroundStyle(.secondary)
+                            Text("Source: \(sourceLabel(event.source))").font(PadStyle.secondary).foregroundStyle(.secondary)
                             if let title = event.taskTitle {
-                                Text("Task then: \(title)").font(.caption).textSelection(.enabled)
+                                Text("Task then: \(title)").font(PadStyle.secondary).textSelection(.enabled)
                             }
                             if let completed = event.taskCompleted {
-                                Text(completed ? "Task was complete" : "Task was open").font(.caption).foregroundStyle(.secondary)
+                                Text(completed ? "Task was complete" : "Task was open").font(PadStyle.secondary).foregroundStyle(.secondary)
                             }
                             if let raw = event.rawInput, !raw.isEmpty {
                                 evidence("Original input", text: raw)
@@ -411,7 +413,7 @@ private struct ProgressTimelineView: View {
                             ProgressSnapshotFields(snapshot: event.snapshot)
                         } else {
                             Text("Creation time from the saved record. Earlier titles and progress were not recorded.")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(PadStyle.secondary).foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -437,25 +439,23 @@ private struct ProgressTimelineView: View {
                 .frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(station.timestamp.formatted(date: .abbreviated, time: .standard))
-                        .font(.caption2).foregroundStyle(.secondary)
-                    Text(station.title).font(.caption).lineLimit(2)
+                        .font(PadStyle.metadata).foregroundStyle(.secondary)
+                    Text(station.title).font(PadStyle.body).lineLimit(2)
                 }
                 .padding(.vertical, 6)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .background(selectionID == station.id ? Color.accentColor.opacity(0.09) : .clear,
-                        in: RoundedRectangle(cornerRadius: 5))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PadRowStyle(selected: selectionID == station.id))
         .accessibilityLabel("\(station.timestamp.formatted(date: .complete, time: .complete)): \(station.title)")
         .accessibilityAddTraits(selectionID == station.id ? .isSelected : [])
     }
     private func evidence(_ label: String, text: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(text).font(.caption).textSelection(.enabled)
+            Text(text).font(PadStyle.secondary).textSelection(.enabled)
         }
     }
     private func sourceLabel(_ source: ProgressEventSource) -> String {
@@ -481,7 +481,7 @@ private struct ProgressSnapshotFields: View {
     private func field(_ label: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text(text.isEmpty ? "Not recorded" : text).font(.caption).textSelection(.enabled)
+            Text(text.isEmpty ? "Not recorded" : text).font(PadStyle.secondary).textSelection(.enabled)
         }
     }
 }

@@ -4,74 +4,89 @@ struct AISettingsView: View {
     @ObservedObject var settings: AISettingsStore
     @State private var keyInput = ""
     @State private var credentialError: String?
+    @State private var confirmRemoval = false
 
     var body: some View {
         Section("AI Providers") {
-            Picker("解析服务", selection: $settings.provider) {
+            Picker("Provider", selection: $settings.provider) {
                 ForEach(AIProviderKind.allCases) { provider in Text(provider.title).tag(provider) }
             }
             .disabled(settings.isTesting)
             switch settings.provider {
             case .deepSeek:
-                TextField("API 地址", text: $settings.baseURL)
+                TextField("API address", text: $settings.baseURL)
                     .textContentType(.URL)
-                TextField("模型 ID", text: $settings.model)
-                Text("DeepSeek V4.1 Flash · 默认 deepseek-flash")
-                    .font(.caption).foregroundStyle(.secondary)
+                TextField("Model ID", text: $settings.model)
+                Text("Default model ID is deepseek-flash.")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
                 SecureField("DeepSeek API Key", text: $keyInput)
                     .textContentType(.password)
                 HStack {
-                    Label(settings.apiKeyConfigured ? "已配置" : "未配置", systemImage: settings.apiKeyConfigured ? "key.fill" : "key")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Label(settings.apiKeyConfigured ? "Key saved" : "No key saved", systemImage: settings.apiKeyConfigured ? "key.fill" : "key")
+                        .font(PadStyle.secondary).foregroundStyle(.secondary)
                     Spacer()
-                    Button("保存密钥") {
+                    Button("Save Key") {
                         do { try settings.saveAPIKey(keyInput); keyInput = ""; credentialError = nil }
                         catch { credentialError = error.localizedDescription }
                     }
                     .disabled(keyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || settings.isTesting)
-                    Button("移除", role: .destructive) {
-                        do { try settings.removeAPIKey(); keyInput = ""; credentialError = nil }
-                        catch { credentialError = error.localizedDescription }
-                    }
-                    .disabled(!settings.apiKeyConfigured || settings.isTesting)
+                    Button("Remove…", role: .destructive) { confirmRemoval = true }
+                        .disabled(!settings.apiKeyConfigured || settings.isTesting)
+                        .confirmationDialog("Remove the DeepSeek key from macOS Keychain?",
+                                            isPresented: $confirmRemoval, titleVisibility: .visible) {
+                            Button("Remove Key", role: .destructive) {
+                                do { try settings.removeAPIKey(); keyInput = ""; credentialError = nil }
+                                catch { credentialError = error.localizedDescription }
+                            }
+                            Button("Cancel", role: .cancel) {}
+                        }
                 }
-                Text("密钥仅保存在 macOS 钥匙串。解析会发送当前输入、所选项目的精简上下文及提交时的附件提取文本。")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("SidePad stores the key in macOS Keychain.")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
             case .codexCLI:
-                TextField("Codex 可执行文件路径（留空自动检测）", text: $settings.codexPath)
+                TextField("Executable path", text: $settings.codexPath)
                     .textContentType(.URL)
-                Text("复用本机 codex login；受限临时目录中解析，不复制登录凭证。App Sandbox 或缺少安全选项时不可用。")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("检查 CLI 和登录状态") { settings.checkCodex() }
+                Text("Leave blank to detect Codex automatically. SidePad uses your local login and an isolated temporary folder. App Sandbox or missing CLI protections may prevent access.")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
+                Button("Check CLI and Login") { settings.checkCodex() }
                     .disabled(settings.isTesting)
             case .offline:
-                Text("旧版离线解析保留用于兼容；新的 AI Quick Capture 需要已验证的 DeepSeek 或 Codex CLI。手动创建和完成任务始终可用。")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Tasks, notes and checkpoints work offline. Choose a provider above to use AI Capture.")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
             if settings.provider != .offline {
+                Text("Submitting sends your note, extracted attachment text, project and task identifiers, titles and status. Selected or named projects include recent progress and context. Without a match, up to 50 project names and standalone tasks may be included.")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
                 HStack {
-                    Text("超时")
+                    Text("Timeout")
                     Slider(value: $settings.timeout, in: 5...120, step: 5)
                         .frame(maxWidth: 160)
-                    Text("\(Int(settings.timeout)) 秒").monospacedDigit()
+                        .accessibilityLabel("Timeout").accessibilityValue("\(Int(settings.timeout)) seconds")
+                    Text("\(Int(settings.timeout)) s").monospacedDigit()
                 }
                 HStack {
-                    Button("测试连接") { settings.testConnection() }
+                    Button("Test Connection") { settings.testConnection() }
                         .disabled(settings.isTesting)
                     if settings.isTesting {
                         ProgressView().controlSize(.small)
-                        Button("取消") { settings.cancelTest() }
+                        Button("Cancel") { settings.cancelTest() }
                     }
                 }
-                Text("连接测试仅发送示例文本，不会创建任务；服务商可能计入用量。")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("The test sends sample text only. It may count toward provider usage. It creates no tasks.")
+                    .font(PadStyle.secondary).foregroundStyle(.secondary)
             }
-            Text(settings.captureAvailabilityMessage).font(.caption).foregroundStyle(.secondary)
+            if settings.provider != .offline {
+                Text(settings.captureAvailabilityMessage).font(PadStyle.secondary).foregroundStyle(.secondary)
+            }
             if let message = credentialError ?? settings.status {
-                Text(message).font(.caption).textSelection(.enabled)
+                Text(message).font(PadStyle.secondary).textSelection(.enabled)
             }
         }
-        .onAppear { settings.refreshCredentialStatus() }
+        .onChange(of: settings.provider, initial: true) { _, provider in
+            keyInput = ""
+            credentialError = nil
+            if provider == .deepSeek { settings.refreshCredentialStatus() }
+        }
         .onDisappear { keyInput = ""; settings.cancelTest() }
     }
 }

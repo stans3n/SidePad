@@ -1,59 +1,69 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+final class SettingsNavigation: ObservableObject {
+    enum Page { case general, ai, attachments }
+    @Published var page = Page.general
+}
+
 struct SettingsView: View {
     @ObservedObject var store: WorkspaceStore
-    @ObservedObject var aiSettings: AISettingsStore
-    @ObservedObject var attachments: AttachmentStore
+    let aiSettings: AISettingsStore
+    let attachments: AttachmentStore
+    @ObservedObject var navigation: SettingsNavigation
 
     var body: some View {
+        TabView(selection: $navigation.page) {
+            general.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsNavigation.Page.general)
+            Form { AISettingsView(settings: aiSettings) }
+                .tabItem { Label("AI Capture", systemImage: "text.bubble") }.tag(SettingsNavigation.Page.ai)
+            Form { AttachmentSettingsView(store: attachments) }
+                .tabItem { Label("Attachments", systemImage: "paperclip") }.tag(SettingsNavigation.Page.attachments)
+        }
+        .formStyle(.grouped)
+        .frame(minWidth: 480, idealWidth: 500, minHeight: 400, idealHeight: 560)
+    }
+
+    private var general: some View {
         Form {
-            Section("General") {
-                Picker("Default page", selection: $store.defaultPage) {
+            Section("Workspace") {
+                Picker("Open on launch", selection: $store.defaultPage) {
                     Text("Today").tag(DefaultPage.today)
                     Text("Last opened").tag(DefaultPage.lastOpened)
                 }
+                Toggle("Show completed tasks in Today", isOn: $store.showCompletedToday)
             }
             Section("Panel") {
-                Picker("Side", selection: $store.side) {
+                Picker("Dock edge", selection: $store.side) {
                     Text("Left").tag(DockEdge.left)
                     Text("Right").tag(DockEdge.right)
-                }
-                Toggle("Auto Hide", isOn: $store.autoHide)
-                HStack {
-                    Text("Hover delay")
-                    Spacer()
-                    Slider(value: Binding(
-                        get: { store.hideUntilExternalClick ? 1.55 : store.hoverDelay },
-                        set: { value in
-                            store.hideUntilExternalClick = value > 1.5
-                            if value <= 1.5 { store.hoverDelay = value }
-                        }), in: 0...1.55, step: 0.05)
-                        .frame(width: 150)
-                    Text(store.hideUntilExternalClick ? "∞" : String(format: "%.2f s", store.hoverDelay))
-                        .monospacedDigit().foregroundStyle(.secondary)
-                        .frame(width: 48, alignment: .trailing)
-                }
-            }
-            Section("Appearance") {
-                Picker("Rail Width", selection: $store.railWidthPreference) {
+                }.pickerStyle(.segmented)
+                Picker("Rail width", selection: $store.railWidthPreference) {
                     Text("Minimal").tag(RailWidthPreference.minimal)
                     Text("Compact").tag(RailWidthPreference.compact)
                     Text("Standard").tag(RailWidthPreference.standard)
+                }.pickerStyle(.segmented)
+                Toggle("Auto-hide when docked", isOn: $store.autoHide)
+                if store.autoHide {
+                    Picker("Hide panel", selection: $store.hideUntilExternalClick) {
+                        Text("After pointer leaves").tag(false)
+                        Text("On outside click").tag(true)
+                    }
+                    if !store.hideUntilExternalClick {
+                        HStack {
+                            Slider(value: $store.hoverDelay, in: 0...1.5, step: 0.05) { Text("Hide delay") }
+                                .accessibilityValue(String(format: "%.2f seconds", store.hoverDelay))
+                            Text(String(format: "%.2f s", store.hoverDelay))
+                                .monospacedDigit().foregroundStyle(.secondary).frame(width: 54, alignment: .trailing)
+                        }
+                    }
                 }
-                .pickerStyle(.segmented)
             }
-            Section("Tasks") {
-                Toggle("Show completed tasks in Today", isOn: $store.showCompletedToday)
-            }
-            Section("Web") {
-                Button("Reset Web Height") { store.webSize = nil; store.webHeightRatio = nil }
+            Section("Websites") {
+                Button("Reset Website Size") { store.webSize = nil; store.webHeightRatio = nil }
                     .disabled(store.webHeightRatio == nil && store.webSize == nil)
             }
-            AISettingsView(settings: aiSettings)
-            AttachmentSettingsView(store: attachments)
         }
-        .formStyle(.grouped)
-        .frame(width: 480, height: 650)
     }
 }

@@ -13,6 +13,10 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     @Published private(set) var sleepingIDs: Set<UUID> = []
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
+    @Published private(set) var loadError: String?
+    @Published private(set) var isLoading = false
+    private var failedURL: URL?
+    private var navigation: WKNavigation?
     private(set) var restorationURLs: [UUID: URL] = [:]
     private(set) var activeID: UUID?
 
@@ -42,6 +46,8 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         webView?.uiDelegate = nil
         webView = nil // The SwiftUI container detaches this view; WebKit may retain its process/cache separately.
         activeID = nil
+        navigation = nil
+        resetLoadState()
         canGoBack = false
         canGoForward = false
     }
@@ -63,10 +69,19 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             view.autoresizingMask = [.width, .height]
             webView = view
         }
-        webView?.load(URLRequest(url: url))
+        load(url)
     }
 
-    func load(_ url: URL) { webView?.load(URLRequest(url: url)) }
+    func load(_ url: URL) {
+        resetLoadState()
+        navigation = webView?.load(URLRequest(url: url))
+    }
+    func retry(_ item: WebItem) { load(failedURL ?? lastURL(for: item)) }
+    private func resetLoadState() {
+        failedURL = nil
+        loadError = nil
+        isLoading = false
+    }
     func rememberURL(_ url: URL, for id: UUID) {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         restorationURLs[id] = url
@@ -75,8 +90,22 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     func goForward() { webView?.goForward() }
     func reload() { webView?.reload() }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { updateNavigation(webView) }
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { updateNavigation(webView) }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        self.navigation = navigation
+        loadError = nil
+        failedURL = nil
+        isLoading = true
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === self.webView, navigation === self.navigation else { return }
+        resetLoadState()
+        updateNavigation(webView)
+    }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard navigation === self.navigation else { return }
+        updateNavigation(webView)
+    }
     private func updateNavigation(_ view: WKWebView) {
         guard view === webView else { return }
         canGoBack = view.canGoBack
@@ -106,7 +135,31 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        NSLog("Side Pad navigation failed (code %ld)", (error as NSError).code)
+        handleFailure(webView, navigation, error as NSError)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handleFailure(webView, navigation, error as NSError)
+    }
+
+    private func handleFailure(_ view: WKWebView, _ request: WKNavigation?, _ error: NSError) {
+        guard view === webView, request === navigation else { return }
+        isLoading = false
+        guard !(error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled),
+              !(error.domain == "WebKitErrorDomain" && error.code == 102) else { return }
+        if let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL,
+           ["http", "https"].contains(url.scheme?.lowercased() ?? "") { failedURL = url }
+        if error.domain == NSURLErrorDomain {
+            switch error.code {
+            case NSURLErrorNotConnectedToInternet:
+                loadError = "You’re offline. Check your internet connection and try again."
+            case NSURLErrorTimedOut:
+                loadError = "The website took too long to respond. Try again in a moment."
+            case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost:
+                loadError = "The website couldn’t be reached. Check the address and your connection."
+            default: loadError = error.localizedDescription
+            }
+        } else { loadError = error.localizedDescription }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

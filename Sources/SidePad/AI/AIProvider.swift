@@ -37,7 +37,7 @@ enum AIProviderKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .deepSeek: return "DeepSeek V4.1 Flash"
         case .codexCLI: return "Codex CLI"
-        case .offline: return "离线"
+        case .offline: return "Offline"
         }
     }
 }
@@ -50,23 +50,23 @@ enum AIProviderError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .missingKey: return "请先在设置 > AI Providers 中保存 DeepSeek API Key 并测试连接。手动任务仍可使用。"
-        case .unauthorized: return "DeepSeek 拒绝了 API Key（401），请更新密钥。"
-        case .forbidden: return "DeepSeek 拒绝访问（403），请检查账户和模型权限。"
-        case .rateLimited: return "DeepSeek 请求过于频繁（429），请稍后重试。"
-        case .timedOut: return "解析超时，请重试或增加设置中的超时时间。"
-        case .malformedResponse: return "AI 返回了空白、不完整或无效的 JSON；未执行任何操作。"
-        case .outputTooLarge: return "AI 响应超出大小限制；未执行任何操作。"
-        case .serverUnavailable(let code): return "DeepSeek 暂时不可用（\(code)），请稍后重试。"
-        case .requestRejected(let code): return "DeepSeek 请求失败（\(code)），请检查 API 地址和模型。"
-        case .networkUnavailable: return "无法连接 AI 服务，请检查网络后重试。手动任务仍可使用。"
+        case .missingKey: return "Save a DeepSeek API key and test the connection in AI Capture settings. Manual tasks remain available."
+        case .unauthorized: return "DeepSeek rejected the API key (401). Update the key in Settings."
+        case .forbidden: return "DeepSeek denied access (403). Check account and model permissions."
+        case .rateLimited: return "DeepSeek is rate limited (429). Try again later."
+        case .timedOut: return "The request timed out. Retry or increase the timeout in Settings."
+        case .malformedResponse: return "The provider returned incomplete or invalid JSON. No changes were made."
+        case .outputTooLarge: return "The response exceeded the size limit. No changes were made."
+        case .serverUnavailable(let code): return "DeepSeek is temporarily unavailable (\(code)). Try again later."
+        case .requestRejected(let code): return "DeepSeek rejected the request (\(code)). Check the API address and model."
+        case .networkUnavailable: return "Couldn’t connect to the provider. Check your network or add tasks manually."
         case .invalidConfiguration(let reason): return reason
-        case .missingResource(let name): return "应用缺少 AI 资源：\(name)。请重新构建应用。"
-        case .keychain(let status): return "无法访问 macOS 钥匙串（\(status)）；密钥未写入普通设置文件。"
-        case .cliUnavailable: return "未找到 Codex CLI。请安装并登录，或在设置中填写可执行文件路径。"
-        case .cliUnauthenticated: return "Codex CLI 尚未登录。请在终端运行 codex login，SidePad 不会读取或复制登录凭证。"
-        case .cliUnsupported(let reason): return "此环境不能安全运行 Codex CLI：\(reason)。可使用 DeepSeek 或手动编辑。"
-        case .cliFailed(let code): return "Codex CLI 执行失败（\(code)）。请检查终端中的 CLI 登录和网络状态。"
+        case .missingResource(let name): return "Missing AI resource \(name). Rebuild SidePad."
+        case .keychain(let status): return "Couldn’t access macOS Keychain (\(status)). The key was not written to preferences."
+        case .cliUnavailable: return "Codex CLI was not found. Install it and sign in, or set the executable path in Settings."
+        case .cliUnauthenticated: return "Run codex login in Terminal. SidePad does not read or copy your login credentials."
+        case .cliUnsupported(let reason): return "Codex CLI unavailable. \(reason). Use DeepSeek or edit manually."
+        case .cliFailed(let code): return "Codex CLI failed (\(code)). Check your login and network in Terminal."
         }
     }
 }
@@ -97,7 +97,7 @@ enum AIResources {
               request.input.utf8.count <= 16_384, request.contextJSON.utf8.count <= 32_768, request.attachments.count <= 5,
               request.attachments.reduce(0, { $0 + $1.text.utf8.count }) <= 24_576,
               request.attachments.allSatisfy({ $0.name.utf8.count <= 512 && $0.type.count <= 64 && $0.extraction.count <= 128 && $0.notice.utf8.count <= 2048 }) else {
-            throw AIProviderError.invalidConfiguration("输入为空或过长；请缩短输入或减少上下文。")
+            throw AIProviderError.invalidConfiguration("Enter a shorter note or reduce the attached context.")
         }
         let day = DateFormatter()
         day.locale = Locale(identifier: "en_US_POSIX")

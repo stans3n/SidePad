@@ -6,6 +6,7 @@ import SwiftUI
 final class SidePadApp: NSObject, NSApplicationDelegate {
     private var controller: PanelController?
     private var monitor: EdgeTriggerMonitor?
+    private let settingsNavigation = SettingsNavigation()
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
 
@@ -115,17 +116,26 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
 
     private func select(_ selection: WorkspaceSelection) {
         guard let controller else { return }
-        controller.store.selection = selection
+        if controller.store.selection == selection, case .web = selection {
+            controller.webContent.select(selection, store: controller.store)
+        } else { controller.store.selection = selection }
         if !controller.isShown { controller.toggleVisibility(on: statusItem?.button?.window?.screen) }
+    }
+
+    @objc private func showAISettings() {
+        settingsNavigation.page = .ai
+        showSettings()
     }
 
     @objc private func showSettings() {
         guard let controller else { return }
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 650),
-                                  styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-            window.title = "Side Pad Settings"
-            window.contentView = NSHostingView(rootView: SettingsView(store: controller.store, aiSettings: controller.aiSettings, attachments: controller.attachments))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 560),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.title = "SidePad Settings"
+            window.isReleasedWhenClosed = false
+            window.contentMinSize = NSSize(width: 480, height: 400)
+            window.contentView = NSHostingView(rootView: SettingsView(store: controller.store, aiSettings: controller.aiSettings, attachments: controller.attachments, navigation: settingsNavigation))
             window.center()
             settingsWindow = window
         }
@@ -141,7 +151,21 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let controller, !controller.threadsViewState.drafts.isEmpty else { return .terminateNow }
+        guard let controller else { return .terminateNow }
+        if let checkpoint = controller.threadsViewState.checkpoint, checkpoint.isDirty {
+            let alert = NSAlert()
+            alert.messageText = "Discard the unsaved checkpoint for \(checkpoint.thread.title)?"
+            alert.informativeText = "Choose Keep Editing to save the checkpoint before quitting."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Discard Checkpoint")
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                controller.threadsViewState.open(checkpoint.thread.id, coordinator: controller.threadsCoordinator)
+                select(.threads)
+                return .terminateCancel
+            }
+            controller.threadsViewState.checkpoint = nil
+        }
+        guard !controller.threadsViewState.drafts.isEmpty else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Save your Thread drafts before quitting?"
         alert.informativeText = "Unsaved context is kept while you switch workspaces. Save it to Markdown to keep it after quitting."
@@ -152,7 +176,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate {
         case .alertFirstButtonReturn:
             do {
                 for id in Array(controller.threadsViewState.drafts.keys) {
-                    controller.threadsCoordinator.selectedThreadID = id
+                    controller.threadsViewState.open(id, coordinator: controller.threadsCoordinator)
                     try controller.threadsViewState.save(id, in: controller.threads)
                 }
                 return .terminateNow

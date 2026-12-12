@@ -31,7 +31,7 @@ struct DeepSeekProvider: AIProvider {
               !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let url = URL(string: baseURL), url.scheme == "https", url.host != nil,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
-            throw AIProviderError.invalidConfiguration("请填写有效的 HTTPS API 地址、模型和超时时间。")
+            throw AIProviderError.invalidConfiguration("Enter a valid HTTPS API address, model and timeout.")
         }
         let endpoint = url.appendingPathComponent("chat/completions")
         var http = URLRequest(url: endpoint)

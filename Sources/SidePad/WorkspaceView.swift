@@ -5,7 +5,7 @@ import WebKit
 
 enum RailMetrics {
     static let iconSize: CGFloat = 20
-    static let minimumHitSize: CGFloat = 32
+    static let minimumHitSize = PadStyle.iconTarget
     static let itemHeight: CGFloat = 32
     static let visualHeight: CGFloat = 29
     static let itemSpacing: CGFloat = 2
@@ -33,17 +33,16 @@ enum RailMetrics {
 private enum TaskLayout {
     static let rowSpacing: CGFloat = 2
     static let rowPadding: CGFloat = 3
-    static let addPadding: CGFloat = 5
     static let sectionSpacing: CGFloat = 8
-    static let todayInset: CGFloat = 7
+    static let todayInset: CGFloat = 10
     static let tasksInset: CGFloat = 10
     static let checkboxSpacing: CGFloat = 4
     static let iconColumnWidth: CGFloat = 36
 }
 
 enum HeaderMetrics {
-    static let regularHeight: CGFloat = 28
-    static let todayHeight: CGFloat = 69
+    static let regularHeight: CGFloat = 44
+    static let todayHeight: CGFloat = 58
 }
 
 private struct RailChevron: Shape {
@@ -75,13 +74,17 @@ final class FaviconStore: ObservableObject {
     }
 
     func load(url: URL) {
-        guard let host = url.host, attempted.insert(host).inserted else { return }
+        guard Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") as? Bool != true,
+              let host = url.host, attempted.insert(host).inserted else { return }
         let cached = cacheURL(for: host)
         if let cached, let data = try? Data(contentsOf: cached), let image = NSImage(data: data) {
             images[host] = image
         }
         Task {
-            let origin = URL(string: "\(url.scheme ?? "https")://\(host)")!
+            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+            components.user = nil; components.password = nil
+            components.path = ""; components.query = nil; components.fragment = nil
+            guard let origin = components.url else { return }
             var candidates = [origin.appendingPathComponent("favicon.ico")]
             if let (html, response) = try? await URLSession.shared.data(for: URLRequest(url: origin, timeoutInterval: 8)),
                (response as? HTTPURLResponse)?.statusCode == 200,
@@ -155,6 +158,7 @@ struct WebContainer: NSViewRepresentable {
 
 struct WebsiteIconTarget: NSViewRepresentable {
     let label: String
+    let selected: Bool
     let tooltip: String
     let leftClick: () -> Void
     let rightClick: () -> Void
@@ -163,6 +167,7 @@ struct WebsiteIconTarget: NSViewRepresentable {
         view.leftClick = leftClick
         view.rightClick = rightClick
         view.setAccessibilityLabel(label)
+        view.setAccessibilitySelected(selected)
         view.toolTip = tooltip
         return view
     }
@@ -170,6 +175,7 @@ struct WebsiteIconTarget: NSViewRepresentable {
         view.leftClick = leftClick
         view.rightClick = rightClick
         view.setAccessibilityLabel(label)
+        view.setAccessibilitySelected(selected)
         view.toolTip = tooltip
     }
 }
@@ -226,8 +232,8 @@ final class RailActionButton: NSButton {
 
     @objc private func openMenu() {
         let menu = NSMenu()
-        let task = menu.addItem(withTitle: "Add Task", action: #selector(selectTask), keyEquivalent: "")
-        let website = menu.addItem(withTitle: "Add Website", action: #selector(selectWebsite), keyEquivalent: "")
+        let task = menu.addItem(withTitle: "Add Task…", action: #selector(selectTask), keyEquivalent: "")
+        let website = menu.addItem(withTitle: "Add Website…", action: #selector(selectWebsite), keyEquivalent: "")
         task.target = self
         website.target = self
         interaction?(true)
@@ -249,14 +255,15 @@ enum WebsiteRailAction: Equatable {
 }
 
 struct WorkspaceView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @StateObject private var entries = TaskEntryDrafts()
     @ObservedObject var store: WorkspaceStore
     @ObservedObject var webContent: WebContent
-    @ObservedObject var threads: ThreadStore
-    @ObservedObject var aiSettings: AISettingsStore
-    @ObservedObject var threadsCoordinator: ThreadsCoordinator
-    @ObservedObject var threadsViewState: ThreadsViewState
-    @ObservedObject var attachments: AttachmentStore
+    let threads: ThreadStore
+    let aiSettings: AISettingsStore
+    let threadsCoordinator: ThreadsCoordinator
+    let threadsViewState: ThreadsViewState
+    let attachments: AttachmentStore
     let hide: () -> Void
     let beginMove: (NSPoint) -> Void
     let move: (NSPoint) -> Void
@@ -277,20 +284,21 @@ struct WorkspaceView: View {
         HStack(spacing: 0) {
             if store.side == .right { rail }
             VStack(spacing: 0) {
-                header
-                if let error = store.persistenceError {
-                    Text(error).font(.caption).foregroundStyle(.red)
-                        .textSelection(.enabled).padding(10)
-                }
-                if let error = store.taskError {
-                    HStack {
-                        Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
-                        Button("Dismiss") { store.taskError = nil }.controlSize(.small)
-                    }.padding(10)
+                if store.selection != .threads { header }
+                if let error = store.persistenceError ?? store.taskError {
+                    ScrollView {
+                        PadNotice(message: error, dismiss: store.persistenceError == nil ? { store.taskError = nil } : nil)
+                            .padding(.horizontal, PadStyle.gutter).padding(.vertical, PadStyle.rowInset)
+                    }
+                    .frame(maxHeight: 80)
                 }
                 content
                     .disabled(store.isReadOnly)
-                if store.placement != .floating && store.selection.presentation != .today { webResizeHandle }
+                if store.placement != .floating && store.selection.presentation != .today {
+                    InteractionRegion(kind: .resize, began: beginResize, changed: resize, ended: endResize)
+                        .frame(height: 8)
+                        .help("Drag to resize the workspace")
+                }
             }
             .overlay(alignment: .bottomTrailing) {
                 if store.placement == .floating { floatingResizeHandle }
@@ -300,7 +308,9 @@ struct WorkspaceView: View {
             }
             if store.side == .left { rail }
         }
-        .background(Color.clear)
+        .background(PadStyle.surface.opacity(reduceTransparency ? 1 : 0.9))
+        .environmentObject(entries)
+        .onChange(of: popoverWebID) { _, id in actionMenuInteraction(id != nil) }
         .sheet(isPresented: $showTaskSheet) { AddTaskView(store: store) }
         .sheet(isPresented: $showWebsiteSheet) { AddWebsiteView(store: store) }
         .sheet(item: $progressTarget) { target in
@@ -313,68 +323,43 @@ struct WorkspaceView: View {
         }
     }
 
-    private var header: some View {
+    private var moveRegion: InteractionRegion {
         InteractionRegion(kind: .move, began: beginMove, changed: move, ended: endMove)
-        .overlay(alignment: .leading) {
-            if store.selection.presentation == .today {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(store.todayTasks.count)")
-                            .font(.system(size: 36, weight: .semibold))
-                        Text("remaining").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Text(store.currentDay, format: .dateTime.day().month(.wide).weekday(.wide))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(.leading, TaskLayout.todayInset)
-                .padding(.top, RailMetrics.verticalPadding)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .allowsHitTesting(false)
-            } else if store.selection.presentation == .web {
-                Text(store.activeWebsiteTitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 17)
-                    .allowsHitTesting(false)
-            } else if store.selection == .threads {
-                Text("Threads")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 12)
-                    .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .trailing) {
-            if case let .web(id) = store.selection, let item = store.webItem(id: id) {
-                Button { showCurrentWebsiteControls(for: item, fromHeader: true) } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(width: 36, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Current website controls")
-                .accessibilityLabel("Current website controls")
-                .padding(.trailing, 10)
-                .popover(isPresented: Binding(get: { popoverFromHeader && popoverWebID == id },
-                                              set: { if !$0 { popoverWebID = nil } }),
-                         arrowEdge: .top) { websitePopover(item) }
-            }
-        }
-        .frame(height: store.selection.presentation == .today ? HeaderMetrics.todayHeight :
-            store.selection.presentation == .web ? 32 : HeaderMetrics.regularHeight)
-        .background(.ultraThinMaterial)
-        .accessibilityLabel("Drag Side Pad window")
     }
 
-    private var webResizeHandle: some View {
-        ZStack {
-            InteractionRegion(kind: .resize, began: beginResize, changed: resize, ended: endResize)
-            Capsule().fill(Color.secondary.opacity(0.42)).frame(width: 34, height: 3)
-                .allowsHitTesting(false)
-        }
-        .frame(height: 11)
-        .background(.ultraThinMaterial)
-        .help("Drag to resize workspace height")
+    private var header: some View {
+        moveRegion
+            .accessibilityLabel("Drag SidePad window")
+            .overlay {
+                HStack(spacing: PadStyle.rowInset) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.selection == .today ? "Today" : store.selection == .tasks ? "Tasks" : store.activeWebsiteTitle)
+                            .font(PadStyle.title).lineLimit(1).truncationMode(.middle)
+                            .accessibilityAddTraits(.isHeader)
+                        if store.selection == .today {
+                            Text(store.currentDay, format: .dateTime.weekday(.wide).month(.abbreviated).day())
+                                .font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }.allowsHitTesting(false)
+                    Spacer(minLength: 0)
+                    if case let .web(id) = store.selection, let item = store.webItem(id: id) {
+                        Button { showCurrentWebsiteControls(for: item, fromHeader: true) } label: {
+                            Image(systemName: "ellipsis").padIcon("Website controls")
+                        }
+                        .buttonStyle(PadRowStyle())
+                        .popover(isPresented: Binding(get: { popoverFromHeader && popoverWebID == id },
+                                                      set: { if !$0 { popoverWebID = nil } }),
+                                 arrowEdge: .top) { websitePopover(item) }
+                    } else {
+                        let count = store.selection == .today ? store.todayTasks.count : store.tasks.lazy.filter { !$0.isCompleted }.count
+                        Text(count == 0 ? "All done" : "\(count) remaining")
+                            .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
+                            .lineLimit(1).fixedSize().allowsHitTesting(false)
+                    }
+                }
+                .padding(.horizontal, PadStyle.gutter)
+            }
+            .frame(height: store.selection == .today ? HeaderMetrics.todayHeight : HeaderMetrics.regularHeight)
     }
 
     private var todayWidthResizeHandle: some View {
@@ -400,7 +385,7 @@ struct WorkspaceView: View {
                 TasksView(store: store, openTaskHistory: { progressTarget = .task($0) })
             case .threads:
                 ThreadsView(workspace: store, threads: threads, settings: aiSettings, attachments: attachments,
-                            coordinator: threadsCoordinator, viewState: threadsViewState)
+                            coordinator: threadsCoordinator, viewState: threadsViewState, moveRegion: moveRegion)
             case let .web(id):
                 if let item = store.webItem(id: id) {
                     WebWorkspaceView(item: item, webContent: webContent)
@@ -408,8 +393,6 @@ struct WorkspaceView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .id(store.selection)
-        .transition(.opacity.animation(reduceMotion ? nil : .easeInOut(duration: 0.18)))
     }
 
     private var rail: some View {
@@ -421,16 +404,17 @@ struct WorkspaceView: View {
                     .frame(width: RailMetrics.visual(store.railWidthPreference), height: RailMetrics.visualHeight)
                     .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PadRowStyle())
             .help("Hide panel")
             .accessibilityLabel("Hide panel")
             railButton(store.autoHide ? "pin.slash" : "pin.fill",
                        label: store.autoHide ? "Pin panel" : "Turn on Auto Hide",
-                       selected: !store.autoHide) { store.autoHide.toggle() }
+                       selected: false) { store.autoHide.toggle() }
+                .accessibilityValue(store.autoHide ? "Auto Hide" : "Pinned")
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
-            railButton("checkmark.circle", label: "Today", selected: store.selection == .today) { store.selection = .today }
-            railButton("list.bullet", label: "Tasks", selected: store.selection == .tasks) { store.selection = .tasks }
-            railButton("point.3.connected.trianglepath.dotted", label: "Threads", selected: store.selection == .threads) { store.selection = .threads }
+            railButton("checkmark.circle", label: "Today", selected: store.selection == .today) { select(.today) }
+            railButton("list.bullet", label: "Tasks", selected: store.selection == .tasks) { select(.tasks) }
+            railButton("point.3.connected.trianglepath.dotted", label: "Threads", selected: store.selection == .threads) { select(.threads) }
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             ScrollView {
                 VStack(spacing: RailMetrics.itemSpacing) {
@@ -439,10 +423,11 @@ struct WorkspaceView: View {
                             FaviconView(item: item)
                                 .opacity(webContent.isActive(item.id) ? 1 : 0.44)
                                 .frame(width: RailMetrics.visual(store.railWidthPreference), height: RailMetrics.visualHeight)
-                                .background(store.selection == .web(item.id) ? Color.accentColor.opacity(0.2) : Color.clear,
-                                            in: RoundedRectangle(cornerRadius: 11))
+                                .background(store.selection == .web(item.id) ? PadStyle.selection : .clear, in: PadStyle.shape)
+                                .overlay(alignment: .leading) { if store.selection == .web(item.id) { selectionMark } }
+                                .accessibilityHidden(true)
                                 .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
-                            WebsiteIconTarget(label: item.name,
+                            WebsiteIconTarget(label: item.name, selected: store.selection == .web(item.id),
                                 tooltip: item.name + (webContent.isActive(item.id) ? "" : " — Sleeping; click to wake"),
                                 leftClick: { handleWebsiteRail(item, rightClick: false) },
                                 rightClick: { handleWebsiteRail(item, rightClick: true) })
@@ -469,23 +454,32 @@ struct WorkspaceView: View {
         .padding(.vertical, RailMetrics.verticalPadding)
         .frame(width: RailMetrics.width(store.railWidthPreference))
         .frame(maxHeight: .infinity)
-        .background(.regularMaterial)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: store.railWidthPreference)
+        .background(Color.primary.opacity(0.035))
         .overlay(alignment: store.side == .right ? .trailing : .leading) {
-            Rectangle().fill(Color.primary.opacity(0.10)).frame(width: 0.5)
+            Rectangle().fill(PadStyle.separator).frame(width: PadStyle.outline)
         }
+    }
+
+    private func select(_ selection: WorkspaceSelection) {
+        guard selection != store.selection else { return }
+        store.selection = selection
+    }
+
+    private var selectionMark: some View {
+        Capsule().fill(Color.accentColor).frame(width: 3, height: 14)
     }
 
     private func railButton(_ symbol: String, label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
-                .frame(width: RailMetrics.visual(store.railWidthPreference), height: RailMetrics.visualHeight)
-                .background(selected ? Color.accentColor.opacity(0.2) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 11))
+                .font(PadStyle.icon)
+                .foregroundStyle(selected ? Color.accentColor : Color.primary)
                 .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
+                .overlay(alignment: .leading) { if selected { selectionMark } }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PadRowStyle(selected: selected))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityRemoveTraits(selected ? [] : .isSelected)
         .help(label)
         .accessibilityLabel(label)
     }
@@ -506,8 +500,9 @@ struct WorkspaceView: View {
             popoverWebID = item.id
         case .switchAndWake:
             popoverWebID = nil
-            store.selection = .web(item.id)
-            webContent.wake(item.id, url: webContent.lastURL(for: item))
+            if store.selection == .web(item.id) {
+                webContent.wake(item.id, url: webContent.lastURL(for: item))
+            } else { select(.web(item.id)) }
         }
     }
 
@@ -529,24 +524,44 @@ struct WorkspaceView: View {
     }
 }
 
+/// Session-only text belongs to the panel, independent of the current page.
+@MainActor
+final class TaskEntryDrafts: ObservableObject {
+    @Published var today = ""
+    @Published var inbox = ""
+
+    func commit(toToday: Bool, in store: WorkspaceStore) {
+        guard store.addTask(toToday ? today : inbox, toToday: toToday) else { return }
+        if toToday { today = "" } else { inbox = "" }
+    }
+}
+
 private struct TaskEntryView: View {
     let title: String
     let toToday: Bool
     @ObservedObject var store: WorkspaceStore
-    @State private var text = ""
+    @EnvironmentObject private var entries: TaskEntryDrafts
+    @FocusState private var focused: Bool
+    @State private var hovered = false
 
     var body: some View {
         HStack(spacing: TaskLayout.checkboxSpacing) {
-            Image(systemName: "plus")
-                .foregroundStyle(.secondary)
-                .frame(width: TaskLayout.iconColumnWidth, height: 36)
-                    .contentShape(Rectangle())
-            TextField(title, text: $text)
-                .textFieldStyle(.plain)
-                .onSubmit { store.addTask(text, toToday: toToday); text = "" }
-                .accessibilityLabel(title)
+            Image(systemName: "plus").foregroundStyle(focused ? Color.accentColor : Color.secondary)
+                .frame(width: TaskLayout.iconColumnWidth, height: PadStyle.controlHeight)
+                .accessibilityHidden(true)
+            TextField(title, text: toToday ? $entries.today : $entries.inbox)
+                .textFieldStyle(.plain).focused($focused)
+                .onSubmit { entries.commit(toToday: toToday, in: store); focused = true }
+                .onExitCommand { focused = false }
+                .accessibilityLabel(title).help("Press Return to add a task")
+                .padding(.trailing, PadStyle.rowInset)
         }
-        .padding(.vertical, TaskLayout.addPadding)
+        .background(hovered ? PadStyle.hover : Color.clear, in: PadStyle.shape)
+        .overlay {
+            if focused { PadStyle.shape.strokeBorder(Color.accentColor, lineWidth: 1.5).allowsHitTesting(false) }
+        }
+        .contentShape(Rectangle()).onTapGesture { focused = true }.onHover { hovered = $0 }
+        .padding(.vertical, TaskLayout.rowPadding)
     }
 }
 
@@ -559,7 +574,7 @@ struct AddTaskView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Add Task").font(.title2.weight(.semibold))
+            Text("Add Task").font(PadStyle.title)
             TextField("Task title", text: $title)
                 .focused($titleFocused)
                 .onSubmit(add)
@@ -567,23 +582,22 @@ struct AddTaskView: View {
                 Text("Today").tag(true)
                 Text("Inbox").tag(false)
             }
+            if let error = store.persistenceError { PadNotice(message: error) }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Add", action: add)
-                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(store.isReadOnly || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24)
-        .frame(width: 330)
+        .padDialog()
         .onAppear { titleFocused = true }
     }
 
     private func add() {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        store.addTask(title, toToday: toToday)
-        dismiss()
+        if store.addTask(title, toToday: toToday) { dismiss() }
     }
 }
 
@@ -606,12 +620,13 @@ struct TaskRow: View {
                     .frame(width: TaskLayout.iconColumnWidth, height: 36)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(task.isCompleted ? "Mark incomplete" : "Complete \(task.title)")
+            .buttonStyle(PadRowStyle())
+            .accessibilityLabel(task.isCompleted ? "Reopen \(task.title)" : "Complete \(task.title)")
+            .accessibilityValue(task.isCompleted ? "Completed" : "Open")
             if editing {
                 TextField("Task title", text: $title)
                     .textFieldStyle(.plain)
-                    .focused($titleFocused)
+                    .focused($titleFocused).padding(6).padField(focused: titleFocused)
                     .onSubmit { finishEditing() }
                     .onExitCommand { editing = false; titleFocused = false }
                     .onChange(of: titleFocused) { _, focused in if !focused { finishEditing() } }
@@ -633,18 +648,10 @@ struct TaskRow: View {
                 }
             }
             Menu {
-                Button("Edit") { beginEditing() }
-                if let openHistory { Button("View Progress…", action: openHistory) }
-                if let addSubtask { Button("Add Subtask", action: addSubtask) }
-                if let editDetails { Button("Task Details…", action: editDetails) }
-                Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
-                Button("Move Up") { store.moveTask(task.id, by: -1) }
-                Button("Move Down") { store.moveTask(task.id, by: 1) }
-                Divider()
-                Button("Delete", role: .destructive) { store.deleteTask(task.id) }
+                taskActions
             } label: {
                 Image(systemName: "ellipsis")
-                    .frame(width: 30, height: 30)
+                    .frame(width: PadStyle.iconTarget, height: PadStyle.iconTarget)
                     .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
@@ -653,16 +660,20 @@ struct TaskRow: View {
             .accessibilityLabel("Actions for \(task.title)")
         }
         .padding(.vertical, TaskLayout.rowPadding)
-        .contextMenu {
-            Button("Edit") { beginEditing() }
-            if let openHistory { Button("View Progress…", action: openHistory) }
-            if let addSubtask { Button("Add Subtask", action: addSubtask) }
-            if let editDetails { Button("Task Details…", action: editDetails) }
-            Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
-            Button("Move Up") { store.moveTask(task.id, by: -1) }
-            Button("Move Down") { store.moveTask(task.id, by: 1) }
-            Button("Delete", role: .destructive) { store.deleteTask(task.id) }
-        }
+        .contextMenu { taskActions }
+    }
+
+    @ViewBuilder private var taskActions: some View {
+        Button("Edit Title") { beginEditing() }
+        if let openHistory { Button("View Progress…", action: openHistory) }
+        if let addSubtask { Button("Add Subtask…", action: addSubtask) }
+        if let editDetails { Button("Task Details…", action: editDetails) }
+        Divider()
+        Button(task.isToday ? "Remove from Today" : "Move to Today") { store.setToday(task.id, !task.isToday) }
+        Button("Move Up") { store.moveTask(task.id, by: -1) }
+        Button("Move Down") { store.moveTask(task.id, by: 1) }
+        Divider()
+        Button("Delete Task", role: .destructive) { store.deleteTask(task.id) }
     }
 
     private func beginEditing() { title = task.title; editing = true }
@@ -680,13 +691,13 @@ struct TaskRow: View {
                 .frame(minHeight: 36)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PadRowStyle())
         .accessibilityLabel(openHistory == nil ? "Edit \(task.title)" : "Progress for \(task.title)")
         .help(openHistory == nil ? "Edit task" : "View progress history; use Edit in the task menu to rename")
     }
     private func finishEditing() {
         guard editing else { return }
-        store.updateTask(task.id, title: title)
+        if title != task.title { store.updateTask(task.id, title: title) }
         editing = false
     }
 }
@@ -712,7 +723,7 @@ private struct TaskDropTarget: ViewModifier {
                 _ = provider.loadObject(ofClass: NSString.self) { value, _ in
                     guard let text = value as? String, let id = UUID(uuidString: text) else { return }
                     DispatchQueue.main.async {
-                        withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                        withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
                             store.placeTask(id, inToday: toToday, relativeTo: targetID)
                             store.draggedTaskID = nil
                             store.hoveredTaskSection = nil
@@ -733,9 +744,9 @@ private struct TaskDropTarget: ViewModifier {
     }
 
     private var insertionAfterTarget: Bool {
+        guard targeted, let dragged = store.draggedTaskID, dragged != targetID else { return false }
         let section = toToday ? store.todayTasks : store.inboxTasks
-        guard let dragged = store.draggedTaskID,
-              let from = section.firstIndex(where: { $0.id == dragged }),
+        guard let from = section.firstIndex(where: { $0.id == dragged }),
               let to = section.firstIndex(where: { $0.id == targetID }) else { return false }
         return from < to
     }
@@ -749,6 +760,7 @@ private struct TaskSection: View {
     var dropToToday: Bool? = nil
     var openTaskHistory: ((UUID) -> Void)? = nil
     @State private var targeted = false
+    @State private var confirmingClear = false
     private var highlighted: Bool {
         store.draggedTaskID != nil && (targeted || (dropToToday != nil && store.hoveredTaskSection == dropToToday))
     }
@@ -757,31 +769,31 @@ private struct TaskSection: View {
         VStack(alignment: .leading, spacing: TaskLayout.rowSpacing) {
             if showHeader {
                 HStack {
-                    Text(title).font(.system(size: 17, weight: .semibold))
-                    if title == "Completed", !tasks.isEmpty {
-                        Button { store.clearCompleted() } label: {
-                            Text("Clear")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 6)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    Text(title).font(PadStyle.heading).accessibilityAddTraits(.isHeader)
+                    Text("\(tasks.count)").font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(tasks.count)").font(.caption).foregroundStyle(.secondary)
+                    if dropToToday == nil, !tasks.isEmpty {
+                        Button("Clear…") { confirmingClear = true }
+                            .controlSize(.small).buttonStyle(.borderless)
+                            .confirmationDialog("Clear \(tasks.count) completed tasks?", isPresented: $confirmingClear,
+                                                titleVisibility: .visible) {
+                                Button("Clear Completed Tasks", role: .destructive) { store.clearCompleted() }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("This removes completed tasks and their local task history across all projects. Saved project checkpoints remain. This cannot be undone.")
+                            }
+                    }
                 }
+                .frame(minHeight: 24)
                 .padding(.bottom, 3)
             }
             ForEach(tasks) { task in
                 TaskRow(task: task, store: store,
                         openHistory: openTaskHistory.map { action in { action(task.id) } })
                     .modifier(TaskDragAndDrop(store: store, task: task, toToday: dropToToday))
-                Divider().opacity(0.4)
             }
             if tasks.isEmpty && !showHeader && dropToToday == true {
-                Text("No tasks to do today")
+                Text("No tasks for today")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
@@ -799,17 +811,16 @@ private struct TaskSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(.horizontal, showHeader ? 8 : 0)
+        .padding(.horizontal, showHeader ? 6 : 0)
         .padding(.vertical, showHeader ? 8 : 3)
-        .background(highlighted ? Color.accentColor.opacity(0.10) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 10))
+        .background(highlighted ? PadStyle.selection : Color.clear, in: PadStyle.shape)
         .contentShape(Rectangle())
         .onDrop(of: [UTType.plainText], isTargeted: $targeted) { providers in
             guard let dropToToday, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: NSString.self) { value, _ in
                 guard let text = value as? String, let id = UUID(uuidString: text) else { return }
                 DispatchQueue.main.async {
-                    withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                    withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
                         store.placeTask(id, inToday: dropToToday)
                         store.draggedTaskID = nil
                         store.hoveredTaskSection = nil
@@ -850,7 +861,6 @@ private struct NativePage<Content: View>: View {
                 .padding(.horizontal, horizontalInset)
                 .padding(.vertical, verticalInset)
         }
-        .background(.ultraThinMaterial)
     }
 }
 
@@ -886,7 +896,7 @@ struct TodayView: View {
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PadRowStyle())
                         .foregroundStyle(.primary)
                     }
                     .background {
@@ -903,7 +913,6 @@ struct TodayView: View {
                 .padding(.vertical, 9)
             }
         }
-        .background(.ultraThinMaterial)
         .onChange(of: taskHeight) { _, _ in reportPreferredHeight() }
         .onChange(of: navigationHeight) { _, _ in reportPreferredHeight() }
     }
@@ -941,11 +950,29 @@ struct WebWorkspaceView: View {
         VStack(spacing: 0) {
             if let webView = webContent.webView, webContent.activeID == item.id {
                 WebContainer(webView: webView)
+                    .id(ObjectIdentifier(webView))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .top) {
+                        if webContent.isLoading {
+                            ProgressView().controlSize(.small).padding(8).background(PadStyle.surface, in: Capsule())
+                                .accessibilityLabel("Loading website")
+                        }
+                    }
+                    .overlay {
+                        if let message = webContent.loadError {
+                            VStack(spacing: 12) {
+                                Image(systemName: "network.slash").font(.title2).foregroundStyle(.secondary)
+                                Text("Couldn’t load \(item.name)").font(PadStyle.heading).lineLimit(2)
+                                Text(message).font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(4).help(message)
+                                Button("Try Again") { webContent.retry(item) }
+                            }.multilineTextAlignment(.center).padding(PadStyle.gutter)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity).background(PadStyle.surface)
+                        }
+                    }
             } else {
                 VStack(spacing: 10) {
                     Image(systemName: "moon.zzz").font(.system(size: 24)).foregroundStyle(.secondary)
-                    Text("Website sleeping").foregroundStyle(.secondary)
+                    Text("Website sleeping").font(PadStyle.heading)
                     Button("Wake Website") { webContent.wake(item.id, url: webContent.lastURL(for: item)) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -998,8 +1025,8 @@ struct WebControlsView: View {
     }
 
     private func control(_ symbol: String, _ label: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).frame(width: 28, height: 28) }
-            .buttonStyle(.plain).disabled(!enabled).help(label).accessibilityLabel(label)
+        Button(action: action) { Image(systemName: symbol).padIcon(label) }
+            .buttonStyle(PadRowStyle()).disabled(!enabled).help(label).accessibilityLabel(label)
     }
 }
 
@@ -1032,7 +1059,7 @@ struct WebsiteSettingsView: View {
                 set: { store.setAutoSleep(item.id, enabled: $0) }))
             .toggleStyle(.switch)
             .controlSize(.small)
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).font(.caption).foregroundStyle(PadStyle.error) }
             if item.id != WebItem.chatGPTID {
                 HStack {
                     Button("Remove Website", role: .destructive, action: onDelete)
@@ -1051,9 +1078,8 @@ struct WebsiteSettingsView: View {
                 }
             }
         }
-        .padding(18)
+        .padding(PadStyle.gutter)
         .frame(width: 290)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .onAppear { name = item.name; url = item.url.absoluteString }
     }
 }
@@ -1073,7 +1099,7 @@ struct AddWebsiteView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Add Website").font(.title2.weight(.semibold))
+            Text("Add Website").font(PadStyle.title)
             TextField("Name", text: $name)
             TextField("URL", text: $url)
                 .textContentType(.URL)
@@ -1082,10 +1108,10 @@ struct AddWebsiteView: View {
                 Text(preview?.url.host ?? "Icon preview")
                     .foregroundStyle(.secondary)
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error { Text(error).font(.caption).foregroundStyle(PadStyle.error) }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Add") {
                     if let message = store.addWebsite(name: name, urlText: url) { error = message }
                     else { dismiss() }
@@ -1093,7 +1119,6 @@ struct AddWebsiteView: View {
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24)
-        .frame(width: 350)
+        .padDialog()
     }
 }

@@ -135,8 +135,8 @@ enum IntentError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalid(let message), .clarification(let message): return message
-        case .stale: return "数据已改变。请重新解析或刷新后重试，已有内容未被覆盖。"
-        case .confirmationRequired: return "此操作需要先确认预览。"
+        case .stale: return "The data changed. Refresh or submit again. Existing content is unchanged."
+        case .confirmationRequired: return "Review and confirm the proposal first."
         }
     }
 }

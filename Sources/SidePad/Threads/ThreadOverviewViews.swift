@@ -25,7 +25,7 @@ struct TaskJourneyView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: stations.map(\.id))
+        .animation(PadMotion.selection.animation(reduced: reduceMotion), value: stations.map(\.id))
     }
 
     private func stationRow(_ station: TaskJourneyStation, hasNext: Bool) -> some View {
@@ -46,7 +46,7 @@ struct TaskJourneyView: View {
                 HStack(spacing: 6) {
                     Text(label(station.kind)).font(.system(size: 10, weight: .medium))
                     if let date = station.completedAt {
-                        Text(date, format: .dateTime.month(.abbreviated).day()).font(.system(size: 10))
+                        Text(date, format: .dateTime.month(.abbreviated).day()).font(PadStyle.metadata)
                     }
                 }
                 .foregroundStyle(.secondary)
@@ -63,7 +63,7 @@ struct TaskJourneyView: View {
                     if station.task.isCompleted { Button("Reopen Task") { reopen(station.task.id) } }
                 }
                 if let parent = station.parentTitle {
-                    Text("In \(parent)").font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
+                    Text("In \(parent)").font(PadStyle.metadata).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .padding(.top, 2).padding(.bottom, hasNext ? 10 : 2)
@@ -93,12 +93,12 @@ struct ThreadRecentActivityView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title).font(.caption).lineLimit(2)
                         Text(item.timestamp, format: .dateTime.month(.abbreviated).day().hour().minute())
-                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                            .font(PadStyle.metadata).foregroundStyle(.secondary)
                         if !item.details.isEmpty {
                             DisclosureGroup("Details") {
                                 ForEach(item.details, id: \.self) { Text($0).font(.caption).frame(maxWidth: .infinity, alignment: .leading) }
                             }
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(PadStyle.metadata).foregroundStyle(.secondary)
                         }
                     }
                     Spacer(minLength: 0)

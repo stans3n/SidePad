@@ -69,7 +69,7 @@ final class EdgeTriggerMonitor: NSObject {
         guard controller.effectiveAutoHide,
               delay.shouldHideForExternalClick(shown: controller.isShown,
                   docked: !controller.isFloating,
-                  interacting: controller.panelInteractionActive, policy: controller.store.autoHidePolicy) else { return }
+                  interacting: controller.suspendsAutoHide, policy: controller.store.autoHidePolicy) else { return }
         controller.hide()
     }
 
@@ -80,8 +80,7 @@ final class EdgeTriggerMonitor: NSObject {
     @objc private func tick() {
         guard controller.effectiveAutoHide else { stop(); return }
         controller.rememberForegroundApplication()
-        guard !controller.isAnimating else { return }
-        if controller.panelInteractionActive {
+        if controller.isAnimating || controller.suspendsAutoHide || controller.isEditing {
             _ = delay.shouldHide(inside: true, shown: controller.isShown,
                                  interacting: true, now: ProcessInfo.processInfo.systemUptime)
             return

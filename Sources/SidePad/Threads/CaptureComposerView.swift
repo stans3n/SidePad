@@ -2,23 +2,25 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor
+final class CaptureDraft: ObservableObject {
+    @Published var text = ""
+}
+
 /// The text remains a native multiline field. Window observation only changes its
 /// focus appearance; it never activates the panel or changes auto-hide behavior.
 @MainActor
 struct CaptureComposerView: View {
-    @Binding var text: String
+    @ObservedObject var draft: CaptureDraft
     @ObservedObject var settings: AISettingsStore
     @ObservedObject var attachments: AttachmentStore
     let isLoading: Bool
     let hasPendingPlan: Bool
     let submit: () -> Void
     let cancel: () -> Void
-    var focusToken = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Binding var requestFocus: Bool
     @FocusState private var focused: Bool
     @State private var isKeyWindow = false
-    @State private var fieldHeight: CGFloat = 18
     @State private var showFilePicker = false
     @State private var dropTargeted = false
     @State private var importError: String?
@@ -26,31 +28,28 @@ struct CaptureComposerView: View {
     private var highlighted: Bool { (focused && isKeyWindow) || dropTargeted }
     private var disabled: Bool { isLoading || attachments.isImporting || attachments.isCaptureActive }
     private var canSubmit: Bool {
-        settings.canUseAICapture && !disabled && !hasPendingPlan && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        settings.canUseAICapture && !disabled && !hasPendingPlan && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-    private var radius: CGFloat { fieldHeight > 27 ? 14 : 22 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if let importError {
                 HStack(alignment: .top, spacing: 5) {
-                    Text(importError).font(MemoryStyle.secondary).foregroundStyle(.red).textSelection(.enabled)
+                    Text(importError).font(PadStyle.secondary).foregroundStyle(PadStyle.error).textSelection(.enabled)
                     Spacer(minLength: 0)
-                    Button { self.importError = nil } label: { Image(systemName: "xmark").font(MemoryStyle.metadata) }
+                    Button { self.importError = nil } label: { Image(systemName: "xmark").font(PadStyle.metadata) }
                         .buttonStyle(.plain).accessibilityLabel("Dismiss file import error")
                 }
             }
             if !attachments.pending.isEmpty { attachmentChips }
             HStack(alignment: .center, spacing: 5) {
                 attachButton
-                TextField("Add a task or update progress...", text: $text, axis: .vertical)
-                    .textFieldStyle(.plain).lineLimit(1...4).font(MemoryStyle.body)
+                TextField("Describe a task or update…", text: $draft.text, axis: .vertical)
+                    .textFieldStyle(.plain).lineLimit(1...4).font(PadStyle.body)
                     .focused($focused).disabled(isLoading)
                     .padding(.horizontal, 4).padding(.vertical, 4)
                     .accessibilityLabel("Add a task or update progress")
-                    .background(GeometryReader { geometry in
-                        Color.clear.preference(key: CaptureFieldHeight.self, value: geometry.size.height)
-                    })
+                    .onExitCommand { focused = false }
                     .onKeyPress(.return, phases: [.down, .repeat]) { press in
                         handleReturn(press)
                     }
@@ -61,22 +60,16 @@ struct CaptureComposerView: View {
                 submitButton
             }
             .padding(.horizontal, 5).padding(.vertical, 5)
-            .background(Color(nsColor: .textBackgroundColor).opacity(reduceTransparency ? 1 : (highlighted ? 0.72 : 0.4)), in: RoundedRectangle(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(
-                highlighted ? Color.accentColor.opacity(0.75) : Color.primary.opacity(0.12), lineWidth: highlighted ? 1.3 : 1))
-            .shadow(color: highlighted ? Color.accentColor.opacity(0.11) : .clear, radius: 4)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: highlighted)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: radius)
-            .onPreferenceChange(CaptureFieldHeight.self) { fieldHeight = $0 }
+            .padField(focused: highlighted)
             .background(CaptureWindowObserver { isKeyWindow = $0 }.frame(width: 0, height: 0))
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: importDroppedFiles)
-            if focused || !text.isEmpty || isLoading || !settings.canUseAICapture {
+            if focused || !draft.text.isEmpty || isLoading || !settings.canUseAICapture {
                 HStack(spacing: 6) {
                     providerMenu
                     Spacer(minLength: 0)
                     if isLoading { ProgressView().controlSize(.small) }
                     if !settings.canUseAICapture {
-                        Button("Set up AI", action: openSettings).font(MemoryStyle.metadata).buttonStyle(.link)
+                        Button("Set up AI", action: openSettings).font(PadStyle.metadata).buttonStyle(.link)
                             .help(settings.captureAvailabilityMessage).accessibilityLabel(settings.captureAvailabilityMessage)
                     }
                 }
@@ -84,7 +77,7 @@ struct CaptureComposerView: View {
             }
             if !attachments.pending.isEmpty {
                 Text("Extracted text is sent to the selected provider only when you submit.")
-                    .font(MemoryStyle.metadata).foregroundStyle(.secondary)
+                    .font(PadStyle.metadata).foregroundStyle(.secondary)
             }
         }
         .fileImporter(isPresented: $showFilePicker, allowedContentTypes: AttachmentStore.allowedContentTypes,
@@ -100,9 +93,13 @@ struct CaptureComposerView: View {
                 }
             }
         }
-        .onChange(of: isLoading) { wasLoading, loading in if wasLoading && !loading { focused = true } }
-        .onChange(of: focusToken) { _, _ in focused = true }
-        .onExitCommand { focused = false }
+        .task(id: requestFocus) {
+            guard requestFocus else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            focused = true
+            requestFocus = false
+        }
     }
 
     private var attachButton: some View {
@@ -112,7 +109,7 @@ struct CaptureComposerView: View {
             Divider()
             Button("Configure AI Providers…", action: openSettings)
         } label: {
-            Image(systemName: "plus").font(.system(size: 14, weight: .medium))
+            Image(systemName: "paperclip").font(PadStyle.icon)
                 .frame(width: 36, height: 36).contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
@@ -126,14 +123,14 @@ struct CaptureComposerView: View {
             Button(action: cancel) {
                 Image(systemName: "stop.circle").font(.system(size: 21)).frame(width: 36, height: 36).contentShape(Rectangle())
             }
-            .buttonStyle(MemoryRowButtonStyle()).help("Cancel capture").accessibilityLabel("Cancel capture")
+            .buttonStyle(PadRowStyle()).help("Cancel capture").accessibilityLabel("Cancel capture")
         } else {
             Button(action: submit) {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 23))
                     .foregroundStyle(canSubmit ? Color.accentColor : Color.secondary.opacity(0.55))
                     .frame(width: 36, height: 36).contentShape(Rectangle())
             }
-            .buttonStyle(MemoryRowButtonStyle()).disabled(!canSubmit)
+            .buttonStyle(PadRowStyle()).disabled(!canSubmit)
             .keyboardShortcut(focused ? KeyboardShortcut(.return, modifiers: .command) : nil)
             .help("Review proposed changes (Command-Return)").accessibilityLabel("Review proposed changes")
         }
@@ -153,8 +150,8 @@ struct CaptureComposerView: View {
             Button("Configure Providers…", action: openSettings)
         } label: {
             HStack(spacing: 4) {
-                Text(providerLabel).font(MemoryStyle.secondary).lineLimit(1)
-                Image(systemName: "chevron.down").font(MemoryStyle.metadata)
+                Text(providerLabel).font(PadStyle.secondary).lineLimit(1)
+                Image(systemName: "chevron.down").font(PadStyle.metadata)
             }
             .foregroundStyle(.secondary).padding(.horizontal, 3).frame(height: 25)
         }
@@ -178,6 +175,7 @@ struct CaptureComposerView: View {
     private func selectProvider(_ provider: AIProviderKind) {
         guard provider != settings.provider else { return }
         settings.provider = provider
+        if provider == .deepSeek { settings.refreshCredentialStatus() }
     }
 
     private var attachmentChips: some View {
@@ -186,14 +184,14 @@ struct CaptureComposerView: View {
                 ForEach(attachments.pending) { attachment in
                     HStack(spacing: 5) {
                         Image(systemName: attachment.extractionLabel.localizedCaseInsensitiveContains("ocr") ? "photo" : "doc")
-                            .font(MemoryStyle.secondary).foregroundStyle(.secondary)
+                            .font(PadStyle.secondary).foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(attachment.name).font(MemoryStyle.metadata).lineLimit(1).truncationMode(.middle)
-                            Text(attachment.extractionLabel).font(MemoryStyle.metadata).foregroundStyle(.secondary).lineLimit(1)
+                            Text(attachment.name).font(PadStyle.metadata).lineLimit(1).truncationMode(.middle)
+                            Text(attachment.extractionLabel).font(PadStyle.metadata).foregroundStyle(.secondary).lineLimit(1)
                         }
                         .frame(maxWidth: 125, alignment: .leading)
                         Button { attachments.remove(id: attachment.id) } label: {
-                            Image(systemName: "xmark").font(MemoryStyle.metadata).frame(width: 17, height: 22)
+                            Image(systemName: "xmark").font(PadStyle.metadata).frame(width: 17, height: 22)
                         }
                         .buttonStyle(.plain).disabled(disabled || hasPendingPlan)
                         .accessibilityLabel("Remove \(attachment.name)")
@@ -246,13 +244,8 @@ struct CaptureComposerView: View {
     }
 
     private func openSettings() {
-        NSApp.sendAction(Selector(("showSettings")), to: NSApp.delegate, from: nil)
+        NSApp.sendAction(Selector(("showAISettings")), to: NSApp.delegate, from: nil)
     }
-}
-
-private struct CaptureFieldHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 18
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
 private struct CaptureWindowObserver: NSViewRepresentable {
@@ -269,7 +262,7 @@ private struct CaptureWindowObserver: NSViewRepresentable {
             super.viewDidMoveToWindow()
             observations.forEach(NotificationCenter.default.removeObserver)
             observations.removeAll()
-            guard let window else { changed(false); return }
+            guard let window else { return }
             DispatchQueue.main.async { [weak self, weak window] in self?.changed(window?.isKeyWindow == true) }
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
                 observations.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
