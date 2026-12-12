@@ -14,10 +14,10 @@ enum RailMetrics {
     static let bottomActionPadding: CGFloat = 6
     static func requiredHeight(websiteCount: Int) -> CGFloat {
         let count = max(0, websiteCount)
-        // Five fixed controls, two dividers, the bottom action and every website icon.
+        // Include pin, Settings and website icons in the ideal fitted panel height.
         return 2 * verticalPadding + bottomActionPadding + 6 * itemHeight
             + 2 * (1 + 2 * dividerPadding) + 9 * itemSpacing
-            + CGFloat(count) * itemHeight + CGFloat(max(0, count - 1)) * itemSpacing
+            + 2 * (itemHeight + itemSpacing) + CGFloat(count) * itemHeight + CGFloat(max(0, count - 1)) * itemSpacing
     }
     static func width(_ preference: RailWidthPreference) -> CGFloat {
         switch preference { case .minimal: minimumHitSize + 4; case .compact: 40; case .standard: 44 }
@@ -194,49 +194,32 @@ struct WorkspaceView: View {
     private var leadingRail: Bool { !isEdge || store.side == .right }
 
     var body: some View {
-        HStack(spacing: 0) {
-            if leadingRail { rail }
-            VStack(spacing: 0) {
-                if store.selection != .threads { header }
-                if let error = store.persistenceError ?? store.taskError {
-                    ScrollView {
-                        PadNotice(message: error, dismiss: store.persistenceError == nil ? { store.taskError = nil } : nil)
-                            .padding(.horizontal, PadStyle.gutter).padding(.vertical, PadStyle.rowInset)
-                    }
-                    .frame(maxHeight: 80)
-                }
-                content
-                    .disabled(store.isReadOnly)
-                if isEdge && store.placement != .floating && store.selection.presentation != .today {
-                    InteractionRegion(kind: .resize, began: beginResize, changed: resize, ended: endResize)
-                        .frame(height: 8)
-                        .help("Drag to resize the workspace")
-                }
+        GeometryReader { bounds in
+            HStack(spacing: 0) {
+                if !isEdge {
+                    sidebar(for: bounds.size.width)
+                } else if leadingRail { rail }
+                page
+                if !leadingRail { rail }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if isEdge && store.placement == .floating { floatingResizeHandle }
-            }
-            .overlay(alignment: store.side == .right ? .bottomLeading : .bottomTrailing) {
-                if isEdge && store.placement != .floating && store.selection.presentation == .today { todayWidthResizeHandle }
-            }
-            if !leadingRail { rail }
         }
-        .background(PadStyle.surface.opacity(reduceTransparency || !isEdge ? 1 : 0.9))
+        .background(isEdge ? PadStyle.surface.opacity(reduceTransparency ? 1 : 0.90) : PadStyle.document)
+        .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .bottom) {
             if presentation.waitingForInput {
                 Text("Finish composing text to switch modes.")
                     .font(PadStyle.secondary).padding(PadStyle.rowInset)
-                    .background(.regularMaterial, in: PadStyle.shape)
+                    .background(PadStyle.field, in: PadStyle.shape)
                     .padding(PadStyle.rowInset).allowsHitTesting(false)
             }
         }
         .environment(\.workspaceMode, presentation.mode)
         .environmentObject(entries)
-        .environmentObject(webContent.icons)
         .environmentObject(threadsCoordinator)
         .onChange(of: popoverWebID) { _, id in actionMenuInteraction(id != nil) }
         .sheet(isPresented: $showTaskSheet) { AddTaskView(store: store) }
         .sheet(isPresented: $showWebsiteSheet) { AddWebsiteView(store: store) }
+        .environmentObject(webContent.icons)
         .sheet(item: $progressTarget) { target in
             ProgressMemorySheet(target: target, workspace: store, threads: threads,
                                 coordinator: threadsCoordinator, viewState: threadsViewState)
@@ -244,6 +227,32 @@ struct WorkspaceView: View {
         .onChange(of: store.selection) { _, selection in
             if case let .web(id) = selection, id == popoverWebID { return }
             popoverWebID = nil
+        }
+    }
+
+    private var page: some View {
+        VStack(spacing: 0) {
+            if store.selection != .threads { header }
+            if let error = store.persistenceError ?? store.taskError {
+                ScrollView {
+                    PadNotice(message: error, dismiss: store.persistenceError == nil ? { store.taskError = nil } : nil)
+                        .padding(.horizontal, PadStyle.gutter).padding(.vertical, PadStyle.rowInset)
+                }
+                .frame(maxHeight: 80)
+            }
+            content
+                .disabled(store.isReadOnly)
+            if isEdge && store.placement != .floating && store.selection.presentation != .today {
+                InteractionRegion(kind: .resize, began: beginResize, changed: resize, ended: endResize)
+                    .frame(height: 8)
+                    .help("Drag to resize the workspace")
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if isEdge && store.placement == .floating { floatingResizeHandle }
+        }
+        .overlay(alignment: store.side == .right ? .bottomLeading : .bottomTrailing) {
+            if isEdge && store.placement != .floating && store.selection.presentation == .today { todayWidthResizeHandle }
         }
     }
 
@@ -316,26 +325,129 @@ struct WorkspaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var rail: some View {
-        VStack(spacing: RailMetrics.itemSpacing) {
-            if isEdge {
-                Button(action: hide) {
-                    RailChevron(edge: store.side)
-                        .stroke(Color.primary, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                        .frame(width: 12, height: 12)
-                        .frame(width: RailMetrics.visual(store.railWidthPreference), height: RailMetrics.visualHeight)
-                        .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
+    private func sidebar(for available: CGFloat) -> some View {
+        let width = DesktopLayout.sidebarWidth(available, preferred: presentation.sidebarExpanded)
+        let full = width == DesktopLayout.expanded
+        let attach = store.side == .left ? "Attach to Left Edge" : "Attach to Right Edge"
+        let toggle = full ? "Collapse Sidebar" : "Expand Sidebar"
+        return VStack(spacing: 3) {
+            HStack(spacing: 0) {
+                if full { Spacer() }
+                Button { presentation.sidebarExpanded.toggle() } label: {
+                    Image(systemName: "sidebar.left").font(PadStyle.icon).padIcon(toggle)
                 }
-                .buttonStyle(PadRowStyle()).help("Hide panel").accessibilityLabel("Hide panel")
-                railButton("arrow.up.left.and.arrow.down.right", label: "Expand into Window", selected: false, action: changeMode)
-            } else {
-                railButton(store.side == .left ? "sidebar.left" : "sidebar.right",
-                           label: store.side == .left ? "Attach to Left Edge" : "Attach to Right Edge",
-                           selected: false, action: changeMode)
-                railButton("gearshape", label: "Settings", selected: false) {
-                    NSApp.sendAction(Selector(("showSettings")), to: NSApp.delegate, from: nil)
+                .buttonStyle(PadRowStyle())
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .disabled(!DesktopLayout.canExpand(available))
+            }
+            .frame(height: full ? 50 : 38)
+            .padding(.top, full ? 0 : 34)
+            .background(moveRegion)
+            sidebarButton("checkmark.circle", "Today", full, selected: store.selection == .today) { select(.today) }
+            sidebarButton("list.bullet", "Tasks", full, selected: store.selection == .tasks) { select(.tasks) }
+            sidebarButton("point.3.connected.trianglepath.dotted", "Threads", full, selected: store.selection == .threads) {
+                select(.threads)
+            }
+            if full {
+                Text("Websites").font(PadStyle.metadata.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 12).padding(.top, 17).padding(.bottom, 3)
+                    .accessibilityAddTraits(.isHeader)
+            } else { Divider().padding(.vertical, 6) }
+            ScrollView {
+                VStack(spacing: 3) {
+                    ForEach(store.webItems) { item in websiteButton(item, width: width - 20, named: full) }
                 }
             }
+            Menu {
+                Button("Add Task…") { showTaskSheet = true }
+                Button("Add Website…") { showWebsiteSheet = true }
+            } label: { sidebarLabel("plus", "Add", full) }
+                .menuStyle(.button).buttonStyle(PadRowStyle()).menuIndicator(.hidden)
+                .accessibilityLabel("Add Task or Website").help("Add Task or Website").disabled(store.isReadOnly)
+            sidebarButton(store.side == .left ? "rectangle.lefthalf.inset.filled" : "rectangle.righthalf.inset.filled",
+                          attach, full, action: changeMode)
+            sidebarButton("gearshape", "Settings", full, action: settings)
+        }
+        .padding(.horizontal, 10).padding(.bottom, 10)
+        .frame(width: width)
+        .background(Color.primary.opacity(0.035))
+        .background(PadStyle.surface)
+        .overlay(alignment: .trailing) { Rectangle().fill(PadStyle.separator).frame(width: PadStyle.outline) }
+    }
+
+    private func sidebarLabel(_ symbol: String, _ title: String, _ named: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).font(PadStyle.icon).frame(width: 22)
+            if named {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 36).contentShape(Rectangle())
+    }
+
+    private func sidebarButton(_ symbol: String, _ title: String, _ named: Bool,
+                               selected: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            sidebarLabel(symbol, title, named)
+                .font(selected ? PadStyle.body.weight(.semibold) : PadStyle.body)
+                .background(selected ? PadStyle.press : .clear, in: PadStyle.shape)
+        }
+        .buttonStyle(PadRowStyle()).help(title).accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func settings() {
+        NSApp.sendAction(Selector(("showSettings")), to: NSApp.delegate, from: nil)
+    }
+
+    private func websiteButton(_ item: WebItem, width: CGFloat, named: Bool) -> some View {
+        let selected = store.selection == .web(item.id)
+        let sleeping = !webContent.isActive(item.id)
+        let height = isEdge ? RailMetrics.itemHeight : PadStyle.controlHeight
+        let tooltip = item.name + (sleeping ? " — Sleeping; click to wake" : "")
+        return ZStack {
+            HStack(spacing: 10) {
+                FaviconView(item: item)
+                    .frame(width: 22)
+                    .overlay(alignment: .bottomTrailing) {
+                        if sleeping && !named {
+                            Image(systemName: "moon.fill").font(.system(size: 9))
+                                .padding(2).background(PadStyle.surface, in: Circle()).offset(x: 3, y: 3)
+                        }
+                    }
+                if named {
+                    Text(verbatim: item.name).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if sleeping { Image(systemName: "moon.fill").font(PadStyle.metadata).foregroundStyle(.secondary) }
+                }
+            }
+            .padding(.horizontal, named ? 10 : 0)
+            .frame(width: width, height: height)
+            .background(selected ? (isEdge ? PadStyle.selection : PadStyle.press) : .clear, in: PadStyle.shape)
+            .accessibilityHidden(true)
+            WebsiteIconTarget(label: tooltip, selected: selected, tooltip: tooltip,
+                leftClick: { handleWebsiteRail(item, rightClick: false) },
+                rightClick: { handleWebsiteRail(item, rightClick: true) })
+                .frame(width: width, height: height)
+        }
+        .popover(isPresented: Binding(get: { !popoverFromHeader && popoverWebID == item.id },
+                                      set: { if !$0 { popoverWebID = nil } }),
+                 arrowEdge: leadingRail ? .trailing : .leading) { websitePopover(item) }
+    }
+
+    private var rail: some View {
+        let hit = RailMetrics.hit(store.railWidthPreference)
+        return VStack(spacing: RailMetrics.itemSpacing) {
+            Button(action: hide) {
+                RailChevron(edge: store.side)
+                    .stroke(Color.primary, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                    .frame(width: 12, height: 12)
+                    .frame(width: hit, height: RailMetrics.itemHeight)
+            }
+            .buttonStyle(PadRowStyle()).help("Hide panel").accessibilityLabel("Hide panel")
+            railButton("arrow.up.left.and.arrow.down.right", label: "Expand into Window", selected: false, action: changeMode)
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             railButton("checkmark.circle", label: "Today", selected: store.selection == .today) { select(.today) }
             railButton("list.bullet", label: "Tasks", selected: store.selection == .tasks) { select(.tasks) }
@@ -343,49 +455,20 @@ struct WorkspaceView: View {
             Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
             ScrollView {
                 VStack(spacing: RailMetrics.itemSpacing) {
-                    if isEdge && store.placement != .floating {
+                    if store.placement != .floating {
                         railButton(store.autoHide ? "pin.slash" : "pin.fill",
                                    label: store.autoHide ? "Pin panel" : "Turn on Auto Hide",
                                    selected: false) { store.autoHide.toggle() }
                             .accessibilityValue(store.autoHide ? "Auto Hide" : "Pinned")
                     }
-                    ForEach(store.webItems) { item in
-                        ZStack {
-                            FaviconView(item: item)
-                                .overlay(alignment: .bottomTrailing) {
-                                    if !webContent.isActive(item.id) {
-                                        Image(systemName: "moon.fill").font(.system(size: 9))
-                                            .padding(2).background(PadStyle.surface, in: Circle()).offset(x: 4, y: 3)
-                                    }
-                                }
-                                .frame(width: RailMetrics.visual(store.railWidthPreference), height: RailMetrics.visualHeight)
-                                .background(store.selection == .web(item.id) ? PadStyle.selection : .clear, in: PadStyle.shape)
-                                .overlay(alignment: .leading) { if store.selection == .web(item.id) { selectionMark } }
-                                .accessibilityHidden(true)
-                                .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
-                            WebsiteIconTarget(label: item.name, selected: store.selection == .web(item.id),
-                                tooltip: item.name + (webContent.isActive(item.id) ? "" : " — Sleeping; click to wake"),
-                                leftClick: { handleWebsiteRail(item, rightClick: false) },
-                                rightClick: { handleWebsiteRail(item, rightClick: true) })
-                                .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
-                        }
-                        .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
-                        .accessibilityLabel(item.name)
-                        .popover(isPresented: Binding(get: { !popoverFromHeader && popoverWebID == item.id },
-                                                      set: { if !$0 { popoverWebID = nil } }),
-                                 arrowEdge: leadingRail ? .trailing : .leading) {
-                            websitePopover(item)
-                        }
-                    }
+                    ForEach(store.webItems) { item in websiteButton(item, width: hit, named: false) }
+                    railButton("gearshape", label: "Settings", selected: false, action: settings)
                 }
             }
-            Spacer(minLength: 0)
-            RailActionMenu(width: RailMetrics.hit(store.railWidthPreference),
-                interaction: actionMenuInteraction,
-                addTask: { showTaskSheet = true }, addWebsite: { showWebsiteSheet = true })
-                .frame(width: RailMetrics.hit(store.railWidthPreference), height: RailMetrics.itemHeight)
-                .padding(.bottom, RailMetrics.bottomActionPadding)
-                .disabled(store.isReadOnly)
+            RailActionMenu(width: hit, interaction: actionMenuInteraction,
+                           addTask: { showTaskSheet = true }, addWebsite: { showWebsiteSheet = true })
+                .frame(width: hit, height: RailMetrics.itemHeight)
+                .padding(.bottom, RailMetrics.bottomActionPadding).disabled(store.isReadOnly)
         }
         .padding(.vertical, RailMetrics.verticalPadding)
         .frame(width: RailMetrics.width(store.railWidthPreference))
@@ -942,6 +1025,7 @@ struct TodayView: View {
     @ObservedObject var store: WorkspaceStore
     let preferredHeight: (CGFloat) -> Void
     var openTaskHistory: ((UUID) -> Void)? = nil
+    @Environment(\.workspaceMode) private var mode
     @State private var taskHeight: CGFloat = 0
 
     var body: some View {
@@ -951,41 +1035,47 @@ struct TodayView: View {
         let current = day == store.today
         GeometryReader { viewport in
             let gutter = TaskLayout.inset(viewport.size.width)
+            let split = DesktopLayout.split(mode, contentWidth: viewport.size.width)
+            let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 26))
+                               : AnyLayout(VStackLayout(alignment: .leading, spacing: PadStyle.rowInset))
+            let width = viewport.size.width - gutter * 2
             ScrollView {
-                VStack(alignment: .leading, spacing: PadStyle.rowInset) {
+                layout {
                     VStack(alignment: .leading, spacing: 3) {
+                        if split { Text("Tasks").font(PadStyle.heading).frame(height: 32) }
                         TaskSection(title: "Today", tasks: store.todayPageTasks, store: store,
                                     showHeader: false, dropToToday: current ? true : nil, openTaskHistory: openTaskHistory)
                         if !current {
                             TaskEntryView(title: "Add to this day", toToday: true, store: store, day: day)
                         }
                         PlanMoves(entries: store.tasks.flatMap { $0.moves ?? [] }.filter { $0.from == day })
+                        if split { allTasks }
                     }
-                    .background {
-                        GeometryReader { proxy in
-                            Color.clear.onAppear { measure(proxy.size.height) }
-                                .onChange(of: proxy.size.height) { _, size in measure(size) }
-                        }
-                    }
+                    .frame(width: split ? min(450, max(268, width * 0.42)) : nil, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measure($0) }
                     NotebookPane(library: library, doc: doc, title: "Notes") { focused in
                         if focused { store.editingDay = day }
                         else if store.editingDay == day { store.editingDay = nil }
                     }.id(day)
-                    .frame(height: max(212, viewport.size.height - taskHeight - 76))
-                    Button { store.navigate(to: .tasks, composing: NSApp.keyWindow?.hasMarkedInput == true) } label: {
-                        HStack {
-                            Text("All Tasks")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                        }
-                        .padding(.horizontal, 6).frame(minHeight: 34)
-                    }.buttonStyle(PadRowStyle()).foregroundStyle(.secondary)
+                    .frame(height: max(212, viewport.size.height - (split ? 24 : taskHeight + 76)))
+                    if !split { allTasks }
                 }
-                .frame(maxWidth: TaskLayout.readable, alignment: .leading)
+                .frame(maxWidth: split ? 1240 : TaskLayout.readable, alignment: .leading)
                 .padding(.horizontal, gutter).padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    private var allTasks: some View {
+        Button { store.navigate(to: .tasks, composing: NSApp.keyWindow?.hasMarkedInput == true) } label: {
+            HStack {
+                Text("All Tasks")
+                Spacer()
+                Image(systemName: "chevron.right")
+            }
+            .padding(.horizontal, 6).frame(minHeight: 34)
+        }.buttonStyle(PadRowStyle()).foregroundStyle(.secondary)
     }
 
     private func measure(_ height: CGFloat) {

@@ -51,6 +51,25 @@ struct WindowPresentationTests {
         #expect(defaults.data(forKey: "SidePad.workspace.v4") == nil)
     }
 
+    @Test func sidebarFollowsUsableWidthWithoutChangingThePanelOrPreference() throws {
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let prefs = WindowPresentation(defaults: defaults)
+        let store = WorkspaceStore(defaults: defaults)
+        store.railWidthPreference = .minimal
+        for (width, expected): (CGFloat, CGFloat) in [(900, 192), (540, 82), (1280, 192)] {
+            #expect(DesktopLayout.sidebarWidth(width, preferred: prefs.sidebarExpanded) == expected)
+        }
+        prefs.sidebarExpanded = false
+        let restored = WindowPresentation(defaults: defaults)
+        #expect(DesktopLayout.sidebarWidth(1280, preferred: restored.sidebarExpanded) == 82)
+        #expect(WorkspaceStore(defaults: defaults).railWidthPreference == .minimal)
+        #expect(!DesktopLayout.split(.edge, contentWidth: 980))
+        #expect(!DesktopLayout.split(.window, contentWidth: 458))
+        #expect(DesktopLayout.split(.window, contentWidth: 708))
+    }
+
     @Test func framesRecoverOnASmallerDisplay() {
         let usable = NSRect(x: -1024, y: -80, width: 1024, height: 720)
         let old = NSRect(x: 2000, y: 200, width: 1600, height: 960)
@@ -75,6 +94,11 @@ struct WindowPresentationTests {
             c.switchMode(to: .window)
             #expect(!panel.isVisible && !c.isAnimating && window.isVisible)
             #expect(window.styleMask.contains([.titled, .closable, .resizable, .miniaturizable]))
+            #expect(window.styleMask.contains(.fullSizeContentView) && window.titleVisibility == .hidden)
+            #expect(window.titlebarAppearsTransparent && window.isOpaque && !window.title.isEmpty)
+            for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                #expect(window.standardWindowButton(type)?.isHidden == false)
+            }
             #expect(panel.styleMask.contains(.nonactivatingPanel))
             #expect(!c.effectiveAutoHide && window.level == .normal)
             #expect(panel.undoManager === window.undoManager)

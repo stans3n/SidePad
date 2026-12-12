@@ -5,7 +5,7 @@ import AppKit
 @MainActor
 final class WorkspaceWindow: NSObject, NSWindowDelegate {
     let window = NSWindow(contentRect: .zero,
-                          styleMask: [.titled, .resizable, .miniaturizable, .closable],
+                          styleMask: [.titled, .resizable, .miniaturizable, .closable, .fullSizeContentView],
                           backing: .buffered, defer: true)
     let mount = NSView()
     let undo = UndoManager()
@@ -20,6 +20,11 @@ final class WorkspaceWindow: NSObject, NSWindowDelegate {
         self.preferences = preferences
         super.init()
         window.title = "SidePad"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = .controlBackgroundColor
+        window.isOpaque = true
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior = [.fullScreenPrimary]

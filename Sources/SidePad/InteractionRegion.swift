@@ -36,18 +36,24 @@ final class RegionView: NSView {
     override func resetCursorRects() {
         let cursor: NSCursor
         switch kind {
-        case .move: cursor = .openHand
+        case .move: cursor = window?.styleMask.contains(.titled) == true ? .arrow : .openHand
         case .resize: cursor = .resizeUpDown
         case .resizeWidth: cursor = .resizeLeftRight
         }
         addCursorRect(bounds, cursor: cursor)
     }
     override func mouseDown(with event: NSEvent) {
+        if kind == .move, let window, window.styleMask.contains(.titled) {
+            if event.clickCount == 2 { window.performZoom(nil) }
+            else { window.performDrag(with: event) }
+            return
+        }
         if kind == .move { NSCursor.closedHand.push() }
         began?(screenPoint(for: event))
     }
     override func mouseDragged(with event: NSEvent) { changed?(screenPoint(for: event)) }
     override func mouseUp(with event: NSEvent) {
+        if kind == .move, window?.styleMask.contains(.titled) == true { return }
         ended?(screenPoint(for: event))
         if kind == .move { NSCursor.pop() }
     }

@@ -211,6 +211,11 @@ struct ThreadsView: View {
     @State private var requestCaptureFocus = false
     @State private var composerHeight: CGFloat = 86
     @State private var availableHeight: CGFloat = 575
+    @Environment(\.workspaceMode) private var mode
+    @State private var contentWidth: CGFloat = 0
+    private var split: Bool {
+        selectedThread != nil && !viewState.treeExpanded && DesktopLayout.split(mode, contentWidth: contentWidth)
+    }
     @State private var confirmDiscard = false
     @StateObject private var pins: ProjectPinsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -245,15 +250,32 @@ struct ThreadsView: View {
                 compactCapture
             } else {
                 navigation
-                pages
-                status
-                if let thread = selectedThread, viewState.isDirty(thread.id) {
-                    draftActions(thread)
-                } else {
-                    quickCapture
+                HStack(spacing: 0) {
+                    if split {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                projectBrowser.padding(.horizontal, 12).padding(.vertical, 8)
+                            }
+                            .onAppear { proxy.scrollTo(coordinator.selectedThreadID, anchor: .center) }
+                        }
+                        .frame(width: min(296, max(218, contentWidth * 0.30)))
+                        Divider()
+                    }
+                    VStack(spacing: 0) {
+                        pages
+                        status
+                        if let thread = selectedThread, viewState.isDirty(thread.id) {
+                            draftActions(thread)
+                        } else {
+                            quickCapture
+                        }
+                    }
+                    .frame(maxWidth: 850)
+                    .frame(maxWidth: .infinity)
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { contentWidth = $0 }
         // At 575 pt the inline composer reaches its maximum height of 230 pt.
         .onGeometryChange(for: CGFloat.self) { min(575, $0.size.height.rounded()) }
             action: { availableHeight = $0 }
@@ -339,7 +361,7 @@ struct ThreadsView: View {
     }
 
     private func browse() {
-        if viewState.treeExpanded { searchFocused = true }
+        if split || viewState.treeExpanded { searchFocused = true }
         else {
             focusSearchOnAppear = true
             viewState.browse(coordinator: coordinator)
@@ -545,7 +567,8 @@ struct ThreadsView: View {
                 }
                 .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
             }
-            .buttonStyle(PadRowStyle()).help(row.breadcrumb)
+            .buttonStyle(PadRowStyle(selected: coordinator.selectedThreadID == row.id)).help(row.breadcrumb)
+            .accessibilityAddTraits(coordinator.selectedThreadID == row.id ? .isSelected : [])
             Menu { pinActions(row.thread) } label: {
                 Image(systemName: pins.contains(row.id) ? "pin.fill" : "pin")
                     .font(PadStyle.secondary).foregroundStyle(pins.contains(row.id) ? Color.accentColor : Color.secondary)

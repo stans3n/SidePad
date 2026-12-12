@@ -24,6 +24,7 @@ enum PadStyle {
     static let hover = Color.primary.opacity(0.055)
     static let press = Color.primary.opacity(0.11)
     static let error = Color(nsColor: .systemRed)
+    static let document = Color(nsColor: .controlBackgroundColor)
     static let surface = Color(nsColor: .windowBackgroundColor)
     static let field = Color(nsColor: .textBackgroundColor)
     static let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)

@@ -132,8 +132,10 @@ struct SidePadTests {
             #expect(WebContent.initialURL.absoluteString == "https://chatgpt.com/")
             #expect(webView?.configuration.websiteDataStore.isPersistent == false)
             let originalSurface = panel.contentView
-            if #available(macOS 26, *) { #expect(originalSurface is NSGlassEffectView) }
-            else { #expect(originalSurface is NSVisualEffectView) }
+            let glass = try #require(originalSurface as? NSGlassEffectView)
+            #expect(glass.contentView === controller.workspaceRoot.superview)
+            #expect(glass.layer?.masksToBounds == true)
+            #expect(webView?.acceptsFirstMouse(for: nil) == true)
             guard let screen = NSScreen.main else {
                 print("WindowServer unavailable; panel show/hide assertions skipped")
                 return

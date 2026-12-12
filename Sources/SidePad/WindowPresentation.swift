@@ -4,6 +4,18 @@ import SwiftUI
 enum WorkspaceMode: String { case window, edge }
 enum LaunchPresentation: String { case last, window, edge }
 
+enum DesktopLayout {
+    static let expanded: CGFloat = 192
+    static let collapsed: CGFloat = 82
+    static func canExpand(_ width: CGFloat) -> Bool { width - expanded >= 510 }
+    static func sidebarWidth(_ width: CGFloat, preferred: Bool) -> CGFloat {
+        preferred && canExpand(width) ? expanded : collapsed
+    }
+    static func split(_ mode: WorkspaceMode, contentWidth: CGFloat) -> Bool {
+        mode == .window && contentWidth >= 680
+    }
+}
+
 private struct WorkspaceModeKey: EnvironmentKey {
     static let defaultValue = WorkspaceMode.edge
 }
@@ -20,6 +32,7 @@ extension EnvironmentValues {
 @MainActor
 final class WindowPresentation: ObservableObject {
     private enum Key {
+        static let sidebar = "SidePad.presentation.desktopSidebar"
         static let launch = "SidePad.presentation.launch"
         static let last = "SidePad.presentation.last"
         static let top = "SidePad.presentation.alwaysOnTop"
@@ -28,6 +41,9 @@ final class WindowPresentation: ObservableObject {
 
     private let defaults: UserDefaults
     @Published private(set) var mode = WorkspaceMode.edge
+    @Published var sidebarExpanded: Bool {
+        didSet { defaults.set(sidebarExpanded, forKey: Key.sidebar) }
+    }
     @Published var waitingForInput = false
     @Published var launch: LaunchPresentation {
         didSet { defaults.set(launch.rawValue, forKey: Key.launch) }
@@ -45,6 +61,7 @@ final class WindowPresentation: ObservableObject {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        sidebarExpanded = defaults.object(forKey: Key.sidebar) as? Bool ?? true
         launch = defaults.string(forKey: Key.launch).flatMap(LaunchPresentation.init) ?? .last
         alwaysOnTop = defaults.object(forKey: Key.top) as? Bool ?? true
         windowFrame = defaults.data(forKey: Key.frame).flatMap {
