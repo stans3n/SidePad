@@ -8,11 +8,32 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var monitor: EdgeTriggerMonitor?
     private var statusItem: NSStatusItem?
 
+    static func statusIcon() -> NSImage? {
+        let image = Bundle.main.url(forResource: "SidePadTemplate", withExtension: "png")
+            .flatMap { NSImage(contentsOf: $0) } ?? NSImage(systemSymbolName: "doc", accessibilityDescription: "SidePad")
+        image?.size = NSSize(width: 18, height: 18)
+        image?.isTemplate = true
+        return image
+    }
+
     static func main() {
         if CommandLine.arguments.dropFirst().elementsEqual(["--verify-resources"]) {
             guard let url = SidePadResources.url("zh-Hans", extension: "json"),
                   Localization.chinese["Settings"] == "设置", (try? AIResources.systemPrompt()) != nil else {
                 exit(EXIT_FAILURE)
+            }
+            if Bundle.main.bundleURL.pathExtension == "app" {
+                guard Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String == "SidePad.icns",
+                      let resources = Bundle.main.resourceURL, statusIcon()?.isTemplate == true else { exit(EXIT_FAILURE) }
+                for (file, size) in [("SidePad.icns", 1024), ("SidePadTemplate.png", 18), ("SidePadTemplate@2x.png", 36)] {
+                    let asset = resources.appendingPathComponent(file)
+                    guard let image = NSImage(contentsOf: asset), image.isValid,
+                          image.representations.contains(where: { $0.pixelsWide == size && $0.pixelsHigh == size }) else {
+                        print("Invalid icon at \(asset.path)")
+                        exit(EXIT_FAILURE)
+                    }
+                }
+                print("Icons verified at \(resources.path)")
             }
             print("Resources verified at \(url.path)")
             return
@@ -128,9 +149,7 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         monitor?.start()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            let icon = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "SidePad")
-            icon?.isTemplate = true
-            button.image = icon
+            button.image = Self.statusIcon()
             button.toolTip = tr("SidePad status menu")
             button.setAccessibilityLabel(tr("SidePad status menu"))
             button.target = self
@@ -272,10 +291,9 @@ final class SidePadApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let controller, !controller.activeWindow.hasMarkedInput, controller.activeWindow.attachedSheet == nil else { return }
         if controller.presentation.mode == .window && !controller.settings.dismiss() { return }
         controller.workspaceWindow.sidebar.dismiss()
-        if controller.store.selection == selection, case .web = selection {
-            if case let .web(id) = selection, let item = controller.store.webItem(id: id) {
-                controller.webContent.wake(id, url: item.url)
-            }
+        if controller.store.selection == selection, case let .web(id) = selection,
+           let item = controller.store.webItem(id: id) {
+            controller.webContent.wake(id, url: item.url)
         } else { controller.store.navigate(to: selection, composing: controller.activeWindow.hasMarkedInput) }
         showWorkspace()
     }

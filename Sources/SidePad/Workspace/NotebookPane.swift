@@ -8,6 +8,8 @@ struct NotebookPane: View {
     @ObservedObject var doc: Notebook
     var title: String
     var focusChanged: (Bool) -> Void = { _ in }
+    @StateObject private var editor = MarkdownEditorHandle()
+    @State private var compactTools = true
     @State private var storage = false
     @State private var openSettings = false
     @State private var confirmOpen = false
@@ -17,7 +19,7 @@ struct NotebookPane: View {
         if doc.record.mirror?.conflict != nil { return (tr("Review conflict"), "arrow.triangle.branch") }
         if doc.dirty { return (tr("Saving…"), "internaldrive") }
         guard let state = doc.record.mirror, library.effective(doc) != .local else {
-            return (doc.record.modified == nil ? tr("Local Only") : tr("Saved locally"), "lock")
+            return (doc.record.modified == nil ? tr("Local Only") : tr("Saved locally"), "internaldrive")
         }
         if doc.syncing { return (tr("Syncing…"), "arrow.triangle.2.circlepath") }
         if doc.syncError != nil || state.issue != nil {
@@ -37,9 +39,13 @@ struct NotebookPane: View {
                 Button { storage = true } label: {
                     Label(status.0, systemImage: status.1)
                         .foregroundStyle(doc.saveError != nil || doc.record.mirror?.conflict != nil ? PadStyle.error : Color.secondary)
-                        .font(PadStyle.secondary).lineLimit(1)
+                        .font(PadStyle.secondary).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 6).frame(minHeight: PadStyle.iconTarget)
                 }.buttonStyle(PadRowStyle()).help(tr("Document storage and sync"))
+                if compactTools && !(doc.linked && (doc.record.mirror?.base ?? "").isEmpty) {
+                    MarkdownFormattingMenu(handle: editor, minimumHeading: 1,
+                                           readOnly: doc.linked || doc.unreadable, compact: true)
+                }
                 if let state = doc.record.mirror {
                     Button {
                         if !doc.linked && (doc.dirty || doc.syncing || doc.needsReview || state.pending || state.conflict != nil || state.issue != nil) {
@@ -69,12 +75,15 @@ struct NotebookPane: View {
             } else {
                 MarkdownDocumentEditor(text: Binding(get: { doc.record.preview }, set: { doc.edit($0) }),
                     documentID: doc.id.id + "." + (doc.record.mirror?.grant.id.uuidString ?? "local"), label: title,
-                    readOnly: doc.linked || doc.unreadable) { focused in
+                    readOnly: doc.linked || doc.unreadable, handle: editor, compactTools: compactTools) { focused in
                         doc.focus(focused)
                         focusChanged(focused)
                     }
             }
         }
+        // Both single- and double-column layouts can yield a narrow editor.
+        // Only the controls change at this threshold. AppKit keeps its text view.
+        .onGeometryChange(for: Bool.self) { $0.size.width < 460 } action: { compactTools = $0 }
         .onAppear { library.observe(doc, visible: true) }
         .onDisappear { library.observe(doc, visible: false); focusChanged(false) }
         .sheet(isPresented: $storage, onDismiss: {

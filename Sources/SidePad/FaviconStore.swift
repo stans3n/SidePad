@@ -8,6 +8,7 @@ final class FaviconStore: ObservableObject {
     private var contrast = [String: IconContrast]()
     private let directory: URL?
     private let fetch: Fetch?
+    private var refreshedAt: [String: Date] = [:]
     private var requests: [String: Task<Void, Never>] = [:]
 
     static func forApplication(isolated: Bool) -> FaviconStore {
@@ -115,10 +116,14 @@ final class FaviconStore: ObservableObject {
     /// Called only from WebContent's deliberate navigation commands. Responses
     /// are keyed to the configured host, never to whichever item is now selected.
     @discardableResult
-    func refresh(_ url: URL) -> Task<Void, Never>? {
+    func refresh(_ url: URL, force: Bool = false) -> Task<Void, Never>? {
         guard let fetch, Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") as? Bool != true,
               let host = url.host?.lowercased(), ["http", "https"].contains(url.scheme?.lowercased()),
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        if !force {
+            if let pending = requests[host] { return pending }
+            if let date = refreshedAt[host], Date().timeIntervalSince(date) < 300 { return nil }
+        }
         parts.user = nil
         parts.password = nil
         parts.path = "/"
@@ -146,6 +151,7 @@ final class FaviconStore: ObservableObject {
             for candidate in candidates where seen.insert(candidate).inserted {
                 guard let (data, _) = await get(candidate), let image = Self.decode(data),
                       !Task.isCancelled, let self else { continue }
+                refreshedAt[host] = Date()
                 publish(image, for: host)
                 if let file = cacheURL(host) {
                     try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(),

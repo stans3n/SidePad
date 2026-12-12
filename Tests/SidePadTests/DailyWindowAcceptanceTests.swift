@@ -26,12 +26,12 @@ struct DailyWindowAcceptanceTests {
         return view.subviews.flatMap { editors(in: $0) }
     }
 
-    private func waitUntil(_ ready: () -> Bool) async throws {
+    private func waitUntil(at location: SourceLocation = #_sourceLocation, _ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(3)
         while !ready(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(15))
         }
-        try #require(ready())
+        try #require(ready(), sourceLocation: location)
     }
 
     private func navigateDay(in window: NSWindow, forward: Bool) throws {

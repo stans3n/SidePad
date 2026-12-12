@@ -67,6 +67,21 @@ struct FaviconTests {
         #expect(offline.refresh(site) == nil)
     }
 
+    @Test func rapidVisitsToOneHostShareTheSameRequest() async throws {
+        var requests = [URL]()
+        let store = FaviconStore(directory: nil) { url in
+            requests.append(url)
+            return reply(url.path == "/" ? Data() : svg, url)
+        }
+        let first = try #require(store.refresh(site))
+        let second = try #require(store.refresh(URL(string: "https://atlas.example.org/another")!))
+        await first.value
+        await second.value
+        #expect(requests.map(\.path) == ["/", "/favicon.ico"])
+        #expect(store.images.count == 1)
+        #expect(store.refresh(site) == nil)
+    }
+
     @Test func staleResponseCannotReplaceNewerIcon() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -84,7 +99,7 @@ struct FaviconTests {
         }
         let slow = store.refresh(site)
         while !started { await Task.yield() }
-        await store.refresh(site)?.value
+        await store.refresh(site, force: true)?.value
         first?.resume()
         await slow?.value
         #expect(try Data(contentsOf: directory.appendingPathComponent("favicon-atlas.example.org")) == png)

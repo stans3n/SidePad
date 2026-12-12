@@ -76,7 +76,27 @@ import WebKit
     }
     private static var oldWeb = Set<Int32>()
 
-    static func roundTrip(_ c: PanelController, _ site: WebItem, _ record: (String) -> Void) async {
+    static func faviconCache(_ record: (String) -> Void) throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let sample = Bundle.main.bundleURL.deletingLastPathComponent()
+            .appendingPathComponent("Threads V2 Demo Data/Icons/favicon-atlas.example.org")
+        let urls = (1...16).map { URL(string: "https://sample\($0).example.org")! }
+        for url in urls { try files.copyItem(at: sample, to: root.appendingPathComponent("favicon-" + url.host!)) }
+        var icons = FaviconStore(directory: root)
+        measure("16 SVGs fresh store disk+decode", record, count: 16) { _ in
+            icons = FaviconStore(directory: root)
+            for url in urls { icons.readCache(for: url) }
+        }
+        guard icons.images.count == 16 else { record("FAILED cache"); exit(1) }
+        measure("16 SVGs in-memory", record) { _ in
+            for url in urls { icons.readCache(for: url) }
+        }
+    }
+
+    static func roundTrip(_ c: PanelController, _ site: WebItem, _ record: (String) -> Void) async -> Bool {
         let store = c.store
         let web = c.webContent
         let first = web.webView!
@@ -99,6 +119,66 @@ import WebKit
         let after = await state(web.webView!)
         record("ABA \(before) -> \(b) -> \(after) distinct=\(first !== second) loads_B_and_return=\(loads - start)")
         rss("return", record)
+        guard first !== second, first === web.webView, before == after, before.contains("Offline A"),
+              before.contains("140"), !b.contains("Offline A"), loads == start + 1 else { return false }
+        // WebKit can replace same-document about:blank history. Navigate
+        // two actual, distinct local documents for Back and Forward.
+        for path in ["one", "two"] {
+            first.load(URLRequest(url: URL(string: "offline-asset://history/" + path)!))
+            await wait()
+        }
+        store.selection = .web(WebItem.chatGPTID)
+        await wait()
+        store.selection = .web(site.id)
+        await wait()
+        let canBack = web.canGoBack
+        web.goBack()
+        await wait()
+        let back = first.title
+        let canForward = web.canGoForward
+        web.goForward()
+        await wait()
+        let forward = first.title
+        record("History back=\(canBack) \(back ?? "-"), forward=\(canForward) \(forward ?? "-")")
+        guard canBack, canForward, back == "one", forward == "two", first === web.webView else { return false }
+        _ = try? await first.evaluateJavaScript("window.reloaded='no';''")
+        web.reload()
+        await wait()
+        let reloaded = (try? await first.evaluateJavaScript("typeof window.reloaded")) as? String
         web.sleep(WebItem.chatGPTID)
+        guard web.retainedIDs == [site.id], second.navigationDelegate == nil else { return false }
+        web.load(site.url)
+        await wait()
+        let home = await state(first)
+        record("Home \(home), reload cleared script=\(reloaded == "undefined"), external target=\(web.lastURL(for: site))")
+        return !home.contains("Offline A") && reloaded == "undefined" && web.lastURL(for: site) == site.url
+    }
+}
+
+// Deterministic local delay for observing real estimatedProgress without connecting to a server.
+@MainActor final class ProbeScheme: NSObject, WKURLSchemeHandler {
+    private var pending = [ObjectIdentifier: Task<Void, Never>]()
+    func webView(_ view: WKWebView, start task: WKURLSchemeTask) {
+        if let url = task.request.url, url.host == "history" {
+            let bytes = Data("<html><title>\(url.lastPathComponent)</title><body>Offline</body></html>".utf8)
+            task.didReceive(URLResponse(url: url, mimeType: "text/html",
+                                        expectedContentLength: bytes.count, textEncodingName: "utf-8"))
+            task.didReceive(bytes)
+            task.didFinish()
+            return
+        }
+        let key = ObjectIdentifier(task)
+        pending[key] = Task { @MainActor in
+            defer { pending[key] = nil }
+            do { try await Task.sleep(for: .milliseconds(1050)) } catch { return }
+            let bytes = Data("<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>".utf8)
+            task.didReceive(URLResponse(url: task.request.url!, mimeType: "image/svg+xml",
+                                        expectedContentLength: bytes.count, textEncodingName: nil))
+            task.didReceive(bytes)
+            task.didFinish()
+        }
+    }
+    func webView(_ view: WKWebView, stop task: WKURLSchemeTask) {
+        pending[ObjectIdentifier(task)]?.cancel()
     }
 }

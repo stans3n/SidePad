@@ -94,12 +94,23 @@ with tempfile.TemporaryDirectory(prefix=".sidepad-stage-", dir=build) as stage:
     shutil.copy2(binary / "SidePad", executable)
     resources = "SidePad_SidePad.bundle"
     run("/usr/bin/ditto", binary / resources, contents / "Resources" / resources)
+    for asset in ("SidePad.icns", "SidePadTemplate.png", "SidePadTemplate@2x.png"):
+        shutil.copy2(root / "Brand" / asset, contents / "Resources" / asset)
     run("/usr/bin/codesign", "--force", "--sign", "-", staged)
     run("/usr/bin/codesign", "--verify", "--deep", "--strict", staged)
     report = subprocess.check_output([executable, "--verify-resources"], text=True)
     if str(contents / "Resources" / resources) not in report:
         sys.exit("Resource check did not use the staged bundle.")
     print(report.strip())
+    # Exercise another location to catch paths accidentally resolved against SwiftPM's build tree.
+    moved = Path(stage) / "Moved" / destination.name
+    moved.parent.mkdir()
+    staged.rename(moved)
+    moved_report = subprocess.check_output([moved / "Contents/MacOS/SidePad", "--verify-resources"],
+                                            cwd=moved.parent, text=True)
+    if str(moved / "Contents/Resources" / resources) not in moved_report or "Icons verified" not in moved_report:
+        sys.exit("Moved bundle did not resolve its own resources.")
+    print(moved_report.strip())
     if variant != "--verify-only":
-        replace(staged, Path(stage))
+        replace(moved, Path(stage))
         print(destination)

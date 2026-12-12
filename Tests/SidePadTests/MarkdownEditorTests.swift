@@ -104,6 +104,7 @@ struct MarkdownEditorTests {
         var focus: [Bool] = []
         let binding = Binding<String>(get: { body }, set: { body = $0 })
         let host = NSHostingView(rootView: MarkdownDocumentEditor(text: binding, documentID: "test", label: "Notebook",
+                                                                 handle: MarkdownEditorHandle(), compactTools: true,
                                                                  onEditingChanged: { focus.append($0) }))
         host.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 205, height: 175), styleMask: .titled, backing: .buffered, defer: false)
@@ -157,6 +158,8 @@ struct MarkdownEditorTests {
         let title = try #require(attribute(.font, "Title") as? NSFont)
         let normal = try #require(attribute(.font, "unknown") as? NSFont)
         #expect(title.pointSize > normal.pointSize)
+        #expect(normal.pointSize == NSFont.preferredFont(forTextStyle: .body).pointSize + 1)
+        #expect((attribute(.paragraphStyle, "unknown") as? NSParagraphStyle)?.lineSpacing == 3)
         let bold = try #require(attribute(.font, "Bold") as? NSFont)
         #expect(NSFontManager.shared.traits(of: bold).contains(.boldFontMask))
         #expect(attribute(.obliqueness, "Italic") != nil)
@@ -167,6 +170,7 @@ struct MarkdownEditorTests {
         editor.update(documentID: "day-a", text: body, source: true, readOnly: true, onChange: { _ in })
         editor.apply(.bullet)
         #expect(!editor.isEditable && editor.isSelectable)
+        #expect((attribute(.font, "unknown") as? NSFont)?.isFixedPitch == true)
         #expect(attribute(.underlineStyle, "URL") == nil)
         #expect(editor.string == body)
     }

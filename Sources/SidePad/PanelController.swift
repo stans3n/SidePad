@@ -227,7 +227,22 @@ final class PanelController: NSObject, NSWindowDelegate {
                 else { self.configureDocked(on: screen) }
             }
         }.store(in: &subscriptions)
-        self.store.$websites.dropFirst().sink { [weak self] _ in
+        self.store.$chatGPTAutoSleep.dropFirst().sink { [weak self] enabled in
+            guard let self, enabled, self.store.selection != .web(WebItem.chatGPTID),
+                  self.webContent.retainedIDs.contains(WebItem.chatGPTID) else { return }
+            self.webContent.sleep(WebItem.chatGPTID)
+        }.store(in: &subscriptions)
+        self.store.$websites.dropFirst().sink { [weak self] sites in
+            if let self {
+                let store = self.store
+                // @Published emits before assignment, so compare against the previous URLs here.
+                for site in sites {
+                    if let previous = store.webItem(id: site.id), previous.url != site.url {
+                        self.webContent.updateSite(site, selected: store.selection == .web(site.id))
+                    }
+                }
+                self.webContent.reconcile([store.webItems[0]] + sites, selection: store.selection)
+            }
             DispatchQueue.main.async {
                 guard let self, self.store.selection.presentation == .today,
                       let screen = self.activeScreen else { return }

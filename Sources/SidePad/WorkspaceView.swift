@@ -620,7 +620,6 @@ struct WorkspaceView: View {
                 onClose: { popoverWebID = nil },
                 onDelete: {
                     if store.deleteWebsite(item.id) {
-                        webContent.sleep(item.id)
                         popoverWebID = nil
                     }
                 })
@@ -1185,6 +1184,29 @@ struct TasksView: View {
     }
 }
 
+private struct WebsiteProgressLine: View {
+    @ObservedObject var progress: WebLoadProgress
+    @State private var visible = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            Rectangle().fill(Color.accentColor)
+                .frame(width: proxy.size.width * min(1, max(0, progress.fraction)))
+                .opacity(visible ? 1 : 0)
+        }
+        .frame(height: 2)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tr("Loading website"))
+        .accessibilityValue(Text(progress.fraction, format: .percent.precision(.fractionLength(0))))
+        .task(id: progress.generation) {
+            visible = false
+            do { try await Task.sleep(for: .milliseconds(130)) } catch { return }
+            visible = true
+        }
+    }
+}
+
 struct WebWorkspaceView: View {
     let item: WebItem
     @ObservedObject var webContent: WebContent
@@ -1197,8 +1219,7 @@ struct WebWorkspaceView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .top) {
                         if webContent.isLoading {
-                            ProgressView().controlSize(.small).padding(8).background(PadStyle.surface, in: Capsule())
-                                .accessibilityLabel(tr("Loading website"))
+                            WebsiteProgressLine(progress: webContent.progress)
                         }
                     }
                     .overlay {
@@ -1243,7 +1264,11 @@ struct WebControlsView: View {
                 control("chevron.left", tr("Back"), enabled: webContent.canGoBack) { webContent.goBack() }
                 control("chevron.right", tr("Forward"), enabled: webContent.canGoForward) { webContent.goForward() }
                 control("house", tr("Home"), enabled: webContent.webView != nil) { webContent.load(item.url) }
-                control("arrow.clockwise", tr("Reload"), enabled: webContent.webView != nil) { webContent.reload() }
+                if webContent.isLoading {
+                    control("xmark", tr("Stop Loading")) { webContent.stop() }
+                } else {
+                    control("arrow.clockwise", tr("Reload"), enabled: webContent.webView != nil) { webContent.reload() }
+                }
                 control("arrow.up.right", tr("Open in Default Browser")) {
                     NSWorkspace.shared.open(webContent.lastURL(for: item))
                 }
@@ -1301,12 +1326,8 @@ struct WebsiteSettingsView: View {
                     Spacer()
                     Button(tr("Save")) {
                         guard NSApp.keyWindow?.hasMarkedInput != true else { return }
-                        let previousURL = store.webItem(id: item.id)?.url
                         if let message = store.updateWebsite(item.id, name: draft.name, urlText: draft.address) { error = message }
                         else {
-                            if let updated = store.webItem(id: item.id), updated.url != previousURL {
-                                webContent.updateSite(updated, selected: store.selection == .web(item.id))
-                            }
                             onClose()
                         }
                     }

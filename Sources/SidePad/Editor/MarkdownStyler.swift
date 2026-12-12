@@ -11,7 +11,7 @@ extension NSAttributedString.Key {
 @MainActor
 enum MarkdownStyler {
     typealias Attributes = [NSAttributedString.Key: Any]
-    private static let body = NSFont.preferredFont(forTextStyle: .body)
+    private static let body = PadStyle.noteFont
     private static let strong = NSFontManager.shared.convert(body, toHaveTrait: .boldFontMask)
     private static let caption = NSFont.preferredFont(forTextStyle: .caption1)
     private static let hiddenBullet = NSFont.systemFont(ofSize: 1)
@@ -21,7 +21,7 @@ enum MarkdownStyler {
     }
     private static let paragraph: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = 2
+        style.lineSpacing = PadStyle.noteLineSpacing
         style.paragraphSpacing = 3
         return style
     }()

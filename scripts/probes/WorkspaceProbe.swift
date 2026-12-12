@@ -147,6 +147,7 @@ import SwiftUI
         #if NEXT
         Measurements.rss("initial", record)
         Measurements.actions(record)
+        try! Measurements.faviconCache(record)
         #endif
         Localization.shared.choice = .english
         NSApp.appearance = NSAppearance(named: .aqua)
@@ -423,7 +424,7 @@ import SwiftUI
                     let newID = store.websites.last!.id
                     check(store.selection == .web(newID))
                     check(store.deleteWebsite(newID))
-                    c.webContent.sleep(newID)
+                    check(!c.webContent.retainedIDs.contains(newID) && c.webContent.restorationURLs[newID] == nil)
                 } else {
                     await capture(sheet, "file-add-task")
                     NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -557,7 +558,17 @@ import SwiftUI
         await settle()
         let retried = await javascript("document.querySelector('a').textContent")
         check(c.webContent.loadError == nil && retried == "Field Atlas")
-        await Measurements.roundTrip(c, site, record)
+        let roundTrip = await Measurements.roundTrip(c, site, record)
+        check(roundTrip)
+        let steadyFrame = webFrame()
+        session.loadHTMLString(html + "<img src='offline-asset://probe/slow.svg'>", baseURL: nil)
+        await settle(320)
+        record("Slow offline resource, loading=\(c.webContent.isLoading), progress=\(c.webContent.progress.fraction)")
+        check(c.webContent.isLoading && webFrame() == steadyFrame)
+        await capture(w, "web-progress", wait: 50)
+        c.webContent.stop()
+        await settle()
+        check(!c.webContent.isLoading && c.webContent.loadError == nil && webFrame() == steadyFrame)
         record("Settings and language preserved web input. Injected offline failure retried in the same WKWebView.")
         #endif
         Localization.shared.choice = .english
@@ -618,6 +629,28 @@ import SwiftUI
         } else { toggle.performClick(nil) }
         #endif
         #if NEXT
+        for expanded in [true, false] {
+            if c.presentation.sidebarExpanded != expanded { toggle.performClick(nil); await settle() }
+            for delta in [-1, 0, 1, 0, -1, 1] {
+                let width = CGFloat((expanded ? 872 : 680) + delta)
+                resize(w, width, 720)
+                await settle(120)
+                check(w.firstResponder === notebook && notebook.selectedRange() == selection &&
+                      notebook.undoManager === undo && notebook.string == sample)
+                record("Editor width=\(notebook.bounds.width), window=\(width), sidebar=\(expanded), range=\(notebook.selectedRange())")
+                if delta == 0 && expanded { await capture(w, "split-boundary", wait: 30) }
+            }
+        }
+        if !c.presentation.sidebarExpanded { toggle.performClick(nil) }
+        resize(w, 900, 720)
+        await settle()
+        notebook.insertText("Review", replacementRange: selection)
+        check(notebook.string != sample && undo?.canUndo == true)
+        undo?.undo()
+        await settle()
+        check(notebook.string == sample)
+        notebook.setSelectedRange(selection)
+        record("Across both split thresholds the same editor kept focus and selection, replacement undone")
         let longText = String(repeating: sample + "\n\n", count: 80)
         doc.edit(longText)
         await settle(420)
@@ -894,6 +927,41 @@ import SwiftUI
         record("Settings transferred with same host and category")
         check(store.documents.settings.grants.isEmpty && store.documents.jobs.isEmpty)
         record("No grants or jobs")
+        #if NEXT
+        if interactive {
+            NSApp.appearance = NSAppearance(named: .aqua)
+            NSApp.orderFrontStandardAboutPanel(nil)
+            await settle(420)
+            if let about = NSApp.keyWindow, about !== w && about !== c.panel {
+                await capture(about, "about")
+                about.close()
+            } else { record("About window unavailable") }
+            let preview = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 464, height: 278),
+                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            preview.isReleasedWhenClosed = false
+            preview.title = "SidePad  ·  NSWorkspace"
+            let fileIcon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+            for (x, y, size) in [(14, 14, 250), (309, 169, 64), (386, 185, 32), (424, 193, 16)] {
+                let image = NSImageView(frame: NSRect(x: x, y: y, width: size, height: size))
+                image.image = fileIcon
+                image.imageScaling = .scaleProportionallyUpOrDown
+                preview.contentView?.addSubview(image)
+            }
+            for (i, style) in [NSAppearance.Name.aqua, .darkAqua].enumerated() {
+                let button = NSButton(image: SidePadApp.statusIcon()!, target: nil, action: nil)
+                button.appearance = NSAppearance(named: style)
+                button.isBordered = false
+                button.frame = NSRect(x: 289 + 78 * i, y: 79, width: 78, height: 42)
+                button.wantsLayer = true
+                button.layer?.backgroundColor = (i == 0 ? NSColor.white : .darkGray).cgColor
+                preview.contentView?.addSubview(button)
+            }
+            preview.center()
+            preview.makeKeyAndOrderFront(nil)
+            await capture(preview, "icons")
+            preview.close()
+        }
+        #endif
         c.presentation.launch = .window
         NSApp.terminate(nil)
     }

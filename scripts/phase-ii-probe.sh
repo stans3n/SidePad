@@ -9,9 +9,9 @@ echo "$root"
 unset SIDEPAD_LIVE_CODEX SIDEPAD_LIVE_DEEPSEEK_V2 SIDEPAD_LIVE_DEEPSEEK
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 case "${1:-both}" in
-    before|after) variants="$1" ;;
+    before|after|gestures-080|gestures-081) variants="$1" ;;
     both) variants="before after" ;;
-    *) echo "usage: sh scripts/phase-ii-probe.sh [before|after|both]" >&2; exit 2 ;;
+    *) echo "usage: sh scripts/phase-ii-probe.sh [before|after|both|gestures-080|gestures-081]" >&2; exit 2 ;;
 esac
 for label in $variants; do
     cd "$repo"
@@ -19,10 +19,15 @@ for label in $variants; do
     mkdir "$dir"
     if [ "$label" = before ]; then
         git archive c56097a9bf780d20bfeb7a9bfb747ab50d9020e8 Package.swift Sources Tests scripts Info.plist | tar -xf - -C "$dir"
+    elif [ "$label" = gestures-080 ]; then
+        git archive 2315e27 Package.swift Sources Tests scripts Info.plist | tar -xf - -C "$dir"
     else
         cp -R Package.swift Sources Tests scripts Info.plist "$dir"
     fi
-    cp scripts/probes/WorkspaceProbe.swift "$dir/Sources/SidePad/"
+    case "$label" in
+        gestures-*) cp scripts/probes/GestureProbe.swift "$dir/Sources/SidePad/" ;;
+        *) cp scripts/probes/WorkspaceProbe.swift "$dir/Sources/SidePad/" ;;
+    esac
     if [ "$label" = after ]; then cp scripts/probes/Measurements.swift "$dir/Sources/SidePad/"; fi
     cd "$dir"
     python3 - "$label" <<'PYTHON'
@@ -38,6 +43,11 @@ if not old:
           "Measurements.encoded += 1\n            let data = try JSONEncoder().encode(snapshot)")
     patch("Sources/SidePad/WebContent.swift", "func load(_ url: URL) {",
           "func load(_ url: URL) { Measurements.loads += 1")
+if sys.argv[1] == 'after':
+    patch("Sources/SidePad/WebContent.swift", '["http", "https", "about", "blob"]',
+          '["http", "https", "about", "blob", "offline-asset"]')
+    patch("Sources/SidePad/WebContent.swift", "return configuration",
+          'configuration.setURLSchemeHandler(ProbeScheme(), forURLScheme: "offline-asset")\n        return configuration')
 name = 'Side Pad' if old else 'SidePad'
 patch('Sources/SidePad/SidePadApp.swift','NSLog("'+name+' started")','Task { await WorkspaceProbe.run(controller) }')
 patch('Sources/SidePad/AI/AISettingsStore.swift','func refreshCredentialStatus() {','func refreshCredentialStatus() { if Bundle.main.object(forInfoDictionaryKey: "SidePadDemo") != nil { return }')
@@ -66,6 +76,9 @@ PYTHON
     cp "$bin/SidePad" "$app/Contents/MacOS/"
     ditto "$bin/SidePad_SidePad.bundle" "$app/Contents/Resources/SidePad_SidePad.bundle"
     cp Info.plist "$app/Contents/"
+    if [ "$label" = after ] || [ "$label" = gestures-081 ]; then
+        cp "$repo"/Brand/SidePad.icns "$repo"/Brand/SidePadTemplate*.png "$app/Contents/Resources/"
+    fi
     /usr/libexec/PlistBuddy -c "Add :SidePadDemo bool true" -c "Add :SidePadDemoV2 bool true" "$app/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.SidePad.LayoutProbe.$label.$(uuidgen)" "$app/Contents/Info.plist"
     codesign --force --sign - "$app"

@@ -140,6 +140,67 @@ struct WorkspaceInteractionTests {
         #expect(content.loadError == nil && content.webView == nil)
     }
 
+    @Test func webViewsHaveIndependentHistoryAndReleaseInactiveSessions() async throws {
+        _ = NSApplication.shared
+        try await fixture { store, _, _ in
+            for host in ["a", "b", "c"] {
+                #expect(store.addWebsite(name: host, urlText: "\(host).example.org") == nil)
+            }
+            let a = store.websites[0], b = store.websites[1], c = store.websites[2]
+            let web = WebContent(loadPage: false, fixtureHTML: "<p>Local</p>")
+            web.select(.web(a.id), store: store)
+            let first = try #require(web.webView)
+            let request = try #require(first.loadHTMLString("Slow A", baseURL: nil))
+            web.webView(first, didStartProvisionalNavigation: request)
+            web.select(.web(b.id), store: store)
+            let second = try #require(web.webView)
+            #expect(first !== second)
+            web.webView(first, didFail: request, withError: URLError(.notConnectedToInternet))
+            #expect(web.loadError == nil)
+            web.select(.web(a.id), store: store)
+            #expect(web.webView === first && web.loadError?.contains("offline") == true)
+            web.retry(a)
+            web.select(.web(c.id), store: store)
+            #expect(web.retainedIDs == [a.id, c.id])
+            #expect(second.uiDelegate == nil && second.navigationDelegate == nil)
+            web.sleep(a.id)
+            #expect(web.retainedIDs == [c.id] && !web.isActive(a.id))
+            web.select(.web(b.id), store: store)
+            web.releaseInactivePages()
+            #expect(web.retainedIDs == [b.id])
+            web.select(.today, store: store)
+            web.releaseInactivePages()
+            #expect(web.retainedIDs.isEmpty)
+        }
+    }
+
+    @Test func stoppedLoadAndRemovedSiteCannotAffectOtherPages() throws {
+        _ = NSApplication.shared
+        let web = WebContent(loadPage: false, fixtureHTML: "<p>Local</p>")
+        var a = WebItem(name: "A", url: URL(string: "https://a.example.org")!)
+        let b = WebItem(name: "B", url: URL(string: "https://b.example.org")!)
+        web.wake(a.id, url: a.url)
+        let view = try #require(web.webView)
+        let request = try #require(view.loadHTMLString("A", baseURL: nil))
+        web.webView(view, didStartProvisionalNavigation: request)
+        web.stop()
+        web.webView(view, didFail: request, withError: URLError(.timedOut))
+        #expect(!web.isLoading && web.loadError == nil && web.progress.fraction == 0)
+        web.wake(b.id, url: b.url)
+        let front = web.webView
+        a.url = URL(string: "https://updated.example.org")!
+        web.updateSite(a, selected: false)
+        #expect(web.webView === front && web.lastURL(for: a) == a.url)
+        #expect(web.retainedIDs == [b.id] && view.navigationDelegate == nil)
+        web.wake(a.id, url: a.url)
+        #expect(web.webView !== view)
+        web.reconcile([b], selection: .web(b.id))
+        #expect(web.retainedIDs == [b.id] && web.restorationURLs[a.id] == nil)
+        web.wake(b.id, url: b.url)
+        #expect(web.webView === front)
+        web.sleep(b.id)
+    }
+
     @Test func motionIsBoundedAndHonoursReduction() {
         for category: PadMotion in [.feedback, .selection, .navigation, .disclosure, .panel, .attachment] {
             #expect(category.animation(reduced: true) == nil)
