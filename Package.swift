@@ -11,8 +11,7 @@ let package = Package(
         .executableTarget(name: "SidePad", resources: [.process("Resources/AI"), .process("Resources/zh-Hans.json")], linkerSettings: [
             .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
                           "-Xlinker", "__info_plist", "-Xlinker", "\(root)/Info.plist"])
-        ]),
-        .testTarget(name: "SidePadTests", dependencies: ["SidePad"])
+        ])
     ],
     swiftLanguageModes: [.v5]
 )

@@ -132,9 +132,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.isMovable = false
         panel.animationBehavior = .none
         settings.owner = self
+        // @Published delivers the incoming selection before the store changes.
+        // Use that value now, so the first layout and its title agree.
         Publishers.CombineLatest4(self.store.$selection, self.store.$websites, settings.$isOpen, presentation.$mode)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.updateTitles() }
+            .sink { [weak self] selection, sites, settingsOpen, mode in
+                self?.updateTitles(selection, websites: sites, showSettings: settingsOpen && mode == .window)
+            }
             .store(in: &subscriptions)
         Publishers.CombineLatest(self.store.$today, self.store.$selectedDay)
             .receive(on: RunLoop.main)
@@ -323,15 +326,19 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func updateTitles() {
+        updateTitles(store.selection, websites: store.websites, showSettings: !isEdge && settings.isOpen)
+    }
+
+    private func updateTitles(_ selection: WorkspaceSelection, websites: [WebItem], showSettings: Bool) {
         let name: String
-        switch store.selection {
+        switch selection {
         case .today: name = store.displayedDay.relativeTitle(today: store.today) ?? tr("Daily plan")
         case .tasks: name = tr("Tasks")
         case .threads: name = tr("Projects")
-        case .web: name = store.activeWebsiteTitle
+        case .web: name = WorkspaceStore.websiteTitle(selection, websites: websites)
         }
         panel.title = tr("SidePad — {0}", name)
-        window.title = !isEdge && settings.isOpen ? tr("SidePad — Settings") : panel.title
+        window.title = showSettings ? tr("SidePad — Settings") : panel.title
         settings.window?.title = tr("SidePad Settings")
     }
 
@@ -475,6 +482,9 @@ final class PanelController: NSObject, NSWindowDelegate {
             return
         }
         guard !isShown else { return }
+        // A new display has a different hidden origin and display link.
+        // Only reverse in place when the pointer returns to the same screen.
+        if isAnimating, let screen, screen != activeScreen { stopFlight() }
         let reversing = isAnimating
         if !isFloating, !reversing, let screen = screen ?? activeScreen ?? NSScreen.main {
             revealAnchorY = anchorY
@@ -485,6 +495,12 @@ final class PanelController: NSObject, NSWindowDelegate {
             interacted = false
         }
         panelShown = true
+        // With no responder, ordering a non-key panel can tab into the first
+        // HTML field and scroll it into view. Keep passive reveals on the host.
+        if case .web = store.selection, !panel.isVisible, panel.firstResponder === panel,
+           let host = panel.initialFirstResponder, host.window === panel {
+            panel.makeFirstResponder(host)
+        }
         panel.orderFrontRegardless()
         store.documents.resume()
         if !isFloating { transition(to: visibleFrame, animated: animated) }

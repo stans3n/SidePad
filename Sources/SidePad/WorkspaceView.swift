@@ -59,10 +59,10 @@ private struct RailChevron: Shape {
 }
 
 struct WebContainer: NSViewRepresentable {
-    let webView: WKWebView
-    func makeNSView(context: Context) -> WKWebView { webView }
-    func updateNSView(_ nsView: WKWebView, context: Context) {
-        nsView.isHidden = context.environment.workspaceCovered
+    let webView: ClickableWebView
+    func makeNSView(context: Context) -> ClickableWebView { webView }
+    func updateNSView(_ nsView: ClickableWebView, context: Context) {
+        nsView.workspaceCovered = context.environment.workspaceCovered
     }
 }
 
@@ -186,7 +186,7 @@ final class RailActionButton: NavigationHitButton {
     @objc private func selectWebsite() { addWebsite?() }
 }
 
-enum WebsitePopoverLevel { case controls, settings }
+enum WebsitePopoverLevel { case controls, settings, directSettings }
 
 enum WebsiteRailAction: Equatable {
     case controls, settings, switchAndWake
@@ -598,7 +598,7 @@ struct WorkspaceView: View {
                                          active: webContent.isActive(item.id), rightClick: rightClick) {
         case .controls: showCurrentWebsiteControls(for: item)
         case .settings:
-            popoverLevel = .settings
+            popoverLevel = .directSettings
             popoverFromMenu = false
             popoverWebID = item.id
         case .switchAndWake:
@@ -616,7 +616,7 @@ struct WorkspaceView: View {
                             showSettings: { popoverLevel = .settings })
         } else {
             WebsiteSettingsView(item: item, store: store, webContent: webContent,
-                showBack: store.selection == .web(item.id),
+                showBack: popoverLevel == .settings,
                 onBack: { popoverLevel = .controls },
                 onClose: { popoverWebID = nil },
                 onDelete: {
@@ -927,41 +927,64 @@ struct TaskRow: View {
     }
 }
 
+/// One destination owns the highlight, insertion line and move result.
+/// Exiting an old row must not clear the next row's feedback.
+private struct TaskDrop: DropDelegate {
+    let store: WorkspaceStore
+    let toToday: Bool
+    let targetID: UUID?
+
+    func validateDrop(info: DropInfo) -> Bool {
+        guard let id = store.draggedTaskID else { return false }
+        return store.canPlaceTask(id, inToday: toToday, relativeTo: targetID)
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard validateDrop(info: info) else { return }
+        store.hoveredTaskSection = toToday
+        store.hoveredTaskID = targetID
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: validateDrop(info: info) ? .move : .forbidden)
+    }
+
+    func dropExited(info: DropInfo) {
+        guard store.hoveredTaskSection == toToday, store.hoveredTaskID == targetID else { return }
+        store.hoveredTaskSection = nil
+        store.hoveredTaskID = nil
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard let id = store.draggedTaskID else { return false }
+        return withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
+            store.placeTask(id, inToday: toToday, relativeTo: targetID)
+        }
+    }
+}
+
 private struct TaskDropTarget: ViewModifier {
     @ObservedObject var store: WorkspaceStore
     let toToday: Bool
-    let targetID: UUID?
-    @State private var targeted = false
+    let targetID: UUID
+    private var targeted: Bool {
+        store.draggedTaskID != nil && store.hoveredTaskSection == toToday && store.hoveredTaskID == targetID
+    }
 
     func body(content: Content) -> some View {
         content
-            .background(targeted && store.draggedTaskID != nil ? Color.accentColor.opacity(0.09) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8))
+            .background(targeted ? Color.accentColor.opacity(0.09) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
             .overlay(alignment: insertionAfterTarget ? .bottom : .top) {
-                if targeted, store.draggedTaskID != nil, store.draggedTaskID != targetID {
+                if targeted {
                     RoundedRectangle(cornerRadius: 2).fill(Color.accentColor)
-                        .frame(height: 3).padding(.horizontal, 8)
+                        .frame(height: 3).padding(.horizontal, 8).allowsHitTesting(false)
                 }
             }
-            .onDrop(of: [TaskDragView.markerType], isTargeted: $targeted) { _ in
-                guard let id = store.draggedTaskID else { return false }
-                withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
-                    store.placeTask(id, inToday: toToday, relativeTo: targetID)
-                }
-                return true
-            }
-            .onChange(of: targeted) { _, active in
-                if active {
-                    store.hoveredTaskSection = toToday
-                    store.hoveredTaskID = targetID
-                } else if store.hoveredTaskID == targetID {
-                    store.hoveredTaskID = nil
-                }
-            }
+            .onDrop(of: [TaskDragView.markerType], delegate: TaskDrop(store: store, toToday: toToday, targetID: targetID))
     }
 
     private var insertionAfterTarget: Bool {
-        guard targeted, let dragged = store.draggedTaskID, dragged != targetID else { return false }
+        guard targeted, let dragged = store.draggedTaskID else { return false }
         let section = toToday ? store.todayTasks : store.inboxTasks
         guard let from = section.firstIndex(where: { $0.id == dragged }),
               let to = section.firstIndex(where: { $0.id == targetID }) else { return false }
@@ -997,7 +1020,6 @@ private struct TaskSection: View {
     var showHeader = true
     var dropToToday: Bool? = nil
     let openTaskHistory: (UUID) -> Void
-    @State private var targeted = false
     var completed = false
     @State private var expanded = false
     @State private var confirmingClear = false
@@ -1012,15 +1034,25 @@ private struct TaskSection: View {
             ListedTask(task: task, today: store.today, page: store.selection,
                        language: Localization.shared.resolved, store: store, openHistory: openTaskHistory)
                 .equatable()
+                // The two-point gap belongs to the following destination only.
+                // Keep text fields and the title drag surface at their original sizes.
+                .padding(.top, task.id == tasks.first?.id ? 0 : TaskLayout.rowSpacing)
                 .modifier(TaskDragAndDrop(store: store, task: task, toToday: dropToToday))
         }
     }
 
     private var highlighted: Bool {
-        store.draggedTaskID != nil && (targeted || (dropToToday != nil && store.hoveredTaskSection == dropToToday))
+        store.draggedTaskID != nil && dropToToday != nil && store.hoveredTaskSection == dropToToday
     }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if let dropToToday {
+            section.onDrop(of: [TaskDragView.markerType],
+                           delegate: TaskDrop(store: store, toToday: dropToToday, targetID: nil))
+        } else { section }
+    }
+
+    private var section: some View {
         VStack(alignment: .leading, spacing: TaskLayout.rowSpacing) {
             if showHeader {
                 HStack(alignment: .firstTextBaseline) {
@@ -1053,8 +1085,8 @@ private struct TaskSection: View {
             }
             if !completed || expanded {
                 if tasks.count > 40 {
-                    LazyVStack(alignment: .leading, spacing: TaskLayout.rowSpacing) { rows }
-                } else { rows }
+                    LazyVStack(alignment: .leading, spacing: 0) { rows }
+                } else if !tasks.isEmpty { VStack(alignment: .leading, spacing: 0) { rows } }
             }
             if let dropToToday {
                 TaskEntryView(title: dropToToday ? tr("Add to Today") : tr("Add to Inbox"),
@@ -1072,17 +1104,6 @@ private struct TaskSection: View {
         .padding(.vertical, showHeader ? 8 : 3)
         .background(highlighted ? PadStyle.selection : Color.clear, in: PadStyle.shape)
         .contentShape(Rectangle())
-        .onDrop(of: [TaskDragView.markerType], isTargeted: $targeted) { _ in
-            guard let dropToToday, let id = store.draggedTaskID else { return false }
-            withAnimation(PadMotion.selection.animation(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
-                store.placeTask(id, inToday: dropToToday)
-            }
-            return true
-        }
-        .onChange(of: targeted) { _, active in
-            if active { store.hoveredTaskSection = dropToToday }
-            else if store.hoveredTaskSection == dropToToday { store.hoveredTaskSection = nil }
-        }
     }
 }
 
@@ -1326,8 +1347,12 @@ struct WebControlsView: View {
     }
 
     private func control(_ symbol: String, _ label: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).padIcon(label) }
-            .buttonStyle(PadRowStyle()).disabled(!enabled).help(label).accessibilityLabel(label)
+        Button {
+            guard webContent.controls(item) else { return }
+            action()
+        } label: { Image(systemName: symbol).padIcon(label) }
+            .buttonStyle(PadRowStyle()).disabled(!enabled || !webContent.controls(item))
+            .help(label).accessibilityLabel(label)
     }
 }
 
@@ -1349,6 +1374,7 @@ struct WebsiteSettingsView: View {
                     .buttonStyle(.plain).font(.headline)
             } else { Text(tr("Website Settings")).font(.headline) }
             WebsiteFields(draft: $draft, error: $error, editable: item.id != WebItem.chatGPTID)
+                .onSubmit(save)
             Toggle(tr("Auto Sleep When Inactive"), isOn: Binding(
                 get: { store.webItem(id: item.id)?.autoSleepWhenInactive ?? false },
                 set: { store.setAutoSleep(item.id, enabled: $0) }))
@@ -1358,20 +1384,25 @@ struct WebsiteSettingsView: View {
                 HStack {
                     Button(tr("Remove Website"), role: .destructive, action: onDelete)
                     Spacer()
-                    Button(tr("Save")) {
-                        guard NSApp.keyWindow?.hasMarkedInput != true else { return }
-                        if let message = store.updateWebsite(item.id, name: draft.name, urlText: draft.address) { error = message }
-                        else {
-                            onClose()
-                        }
-                    }
-                    .disabled(draft.item == nil || store.isReadOnly)
-                    .keyboardShortcut(.defaultAction)
+                    Button(tr("Save"), action: save)
+                        .disabled(draft.item == nil || store.isReadOnly)
+                        .keyboardShortcut(.defaultAction)
                 }
             }
         }
         .padding(PadStyle.gutter)
         .frame(width: 290)
+        .onExitCommand {
+            guard NSApp.keyWindow?.hasMarkedInput != true else { return }
+            if showBack { onBack() } else { onClose() }
+        }
         .onAppear { draft = WebsiteDraft(name: item.name, address: item.url.absoluteString) }
+    }
+
+    private func save() {
+        guard item.id != WebItem.chatGPTID, !store.isReadOnly, draft.item != nil,
+              NSApp.keyWindow?.hasMarkedInput != true else { return }
+        if let message = store.updateWebsite(item.id, name: draft.name, urlText: draft.address) { error = message }
+        else { onClose() }
     }
 }

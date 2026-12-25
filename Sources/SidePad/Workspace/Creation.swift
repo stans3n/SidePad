@@ -214,7 +214,12 @@ struct WebsiteFields: View {
             if new.trimmed.isEmpty || new.item != nil { blurred = false }
             error = nil
         }
-        .onAppear { addressFocused = editable }
+        .task {
+            // The popover first replaces the controls with its form. Request
+            // focus once the new fields are in the window's key-view loop.
+            await Task.yield()
+            if editable && !Task.isCancelled && !nameFocused { addressFocused = true }
+        }
     }
 }
 

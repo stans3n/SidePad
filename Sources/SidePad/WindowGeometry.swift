@@ -20,8 +20,9 @@ enum WindowGeometry {
     }
 
     static func fittedTodayHeight(_ preferred: CGFloat, railHeight: CGFloat = 0, usable: NSRect) -> CGFloat {
-        min(max(todayMinimumHeight, usable.height - todaySafetyMargin),
-            max(min(todayMinimumHeight, usable.height), preferred, railHeight))
+        let minimum = min(todayMinimumHeight, usable.height)
+        return min(max(minimum, usable.height - todaySafetyMargin),
+                   max(minimum, preferred, railHeight))
     }
 
     static func dockedFrame(usable: NSRect, edge: DockEdge, presentation: WorkspacePresentation,
@@ -44,10 +45,14 @@ enum WindowGeometry {
                 CGFloat(heightRatio ?? Double(defaultWebHeightRatio))))
             height = savedSize?.height ?? min(usable.height, max(min(320, usable.height), usable.height * ratio))
         }
-        let boundedHeight = presentation == .today ? height : min(usable.height, max(min(280, usable.height), height))
+        let preferredHeight = presentation == .today || savedSize == nil ? height.rounded(.up) : height
+        let boundedHeight = min(usable.height, presentation == .today ? preferredHeight : max(280, preferredHeight))
         let x = edge == .right ? usable.maxX - width : usable.minX
-        let y = min(usable.maxY - boundedHeight, max(usable.minY, anchorY.map { $0 - boundedHeight / 2 } ?? usable.maxY - boundedHeight))
-        return NSRect(x: x, y: y, width: width, height: boundedHeight).integral
+        // Integralizing the entire rect grows both edges around half-point
+        // anchors. Align the origin independently of the user's saved size.
+        let origin = anchorY.map { ($0 - boundedHeight / 2).rounded() } ?? usable.maxY - boundedHeight
+        let y = min(usable.maxY - boundedHeight, max(usable.minY, origin))
+        return NSRect(x: x, y: y, width: width, height: boundedHeight)
     }
 
     static func hiddenFrame(_ visible: NSRect, screen: NSRect, edge: DockEdge) -> NSRect {

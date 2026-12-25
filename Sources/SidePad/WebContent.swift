@@ -1,8 +1,23 @@
 import AppKit
 import Combine
+import QuartzCore
 import WebKit
 
 final class ClickableWebView: WKWebView {
+    // The outgoing representable may remain mounted until the next layout.
+    // A late SwiftUI update must not uncover a page that lost selection.
+    fileprivate(set) var siteSelected = true { didSet { updateVisibility() } }
+    var workspaceCovered = false { didSet { updateVisibility() } }
+
+    private func updateVisibility() {
+        let hidden = !siteSelected || workspaceCovered
+        guard isHidden != hidden else { return }
+        isHidden = hidden
+        // Commit the departing site's layer before creating the next page
+        // or ordering out the panel can leave the old backing surface in use.
+        if !siteSelected, window?.isVisible == true { CATransaction.flush() }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
@@ -20,7 +35,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     @MainActor private final class Page {
         let id: UUID
         let siteURL: URL
-        let view: WKWebView
+        let view: ClickableWebView
         var navigation: WKNavigation?
         var failedURL: URL?
         var error: String?
@@ -35,6 +50,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         }
 
         func discard() {
+            view.siteSelected = false
             observations.removeAll()
             view.navigationDelegate = nil
             view.uiDelegate = nil
@@ -44,9 +60,9 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     @Published private var current: Page?
     private var recent: Page?
-    private var showingWebsite = false
+    private var showingWebsite: Bool { current?.view.siteSelected == true }
     private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
-    var webView: WKWebView? { current?.view }
+    var webView: ClickableWebView? { current?.view }
     var activeID: UUID? { current?.id }
     var retainedIDs: Set<UUID> { Set([current?.id, recent?.id].compactMap { $0 }) }
     @Published private(set) var sleepingIDs: Set<UUID> = []
@@ -74,12 +90,14 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     func lastURL(for item: WebItem) -> URL { restorationURLs[item.id] ?? item.url }
 
     func select(_ selection: WorkspaceSelection, store: WorkspaceStore?) {
-        showingWebsite = false
         if let previous = activeID, selection != .web(previous) {
             if let url = webView?.url { rememberURL(url, for: previous) }
             if store?.webItem(id: previous)?.autoSleepWhenInactive == true { sleep(previous) }
         }
-        guard case let .web(id) = selection, let item = store?.webItem(id: id) else { return }
+        guard case let .web(id) = selection, let item = store?.webItem(id: id) else {
+            webView?.siteSelected = false
+            return
+        }
         wake(id, url: item.url)
     }
 
@@ -118,9 +136,12 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
 
     func wake(_ id: UUID, url: URL) {
-        showingWebsite = true
         if sleepingIDs.contains(id) { sleepingIDs.remove(id) }
-        if activeID == id && current?.siteURL == url { return }
+        if activeID == id && current?.siteURL == url {
+            webView?.siteSelected = true
+            return
+        }
+        webView?.siteSelected = false
         if let old = [current, recent].compactMap({ $0 }).first(where: { $0.id == id && $0.siteURL != url }) {
             discard(old)
             if old === current { current = nil } else { recent = nil }
@@ -131,6 +152,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         if let returning = recent, returning.id == id {
             recent = current
             current = returning
+            returning.view.siteSelected = true
             syncControls()
             return
         }
@@ -160,7 +182,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         return configuration
     }
 
-    private func observeNavigation<T>(_ path: KeyPath<WKWebView, T>, on page: Page) {
+    private func observeNavigation<T>(_ path: KeyPath<ClickableWebView, T>, on page: Page) {
         page.observations.append(page.view.observe(path) { [weak self] view, _ in
             Task { @MainActor [weak self, weak view] in
                 guard let self, let view, view === self.webView else { return }
@@ -191,7 +213,16 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         // A changed origin must not inherit history or fields from the old URL.
         if retained != nil && selected { wake(item.id, url: item.url) }
     }
-    func retry(_ item: WebItem) { load(current?.failedURL ?? lastURL(for: item)) }
+    // SwiftUI can deliver an action from the outgoing overlay after a selection
+    // change. Never apply it to the new site's form or browsing history.
+    func controls(_ item: WebItem) -> Bool {
+        showingWebsite && current?.id == item.id && current?.siteURL == item.url
+    }
+
+    func retry(_ item: WebItem) {
+        guard controls(item), current?.error != nil else { return }
+        load(current?.failedURL ?? lastURL(for: item))
+    }
     func rememberURL(_ url: URL, for id: UUID) {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         restorationURLs[id] = url

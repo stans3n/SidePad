@@ -437,8 +437,10 @@ final class WorkspaceStore: ObservableObject {
         return [chatGPT] + websites
     }
     func webItem(id: UUID) -> WebItem? { webItems.first { $0.id == id } }
-    var activeWebsiteTitle: String {
-        guard case let .web(id) = selection, let item = webItem(id: id) else { return "Web" }
+    var activeWebsiteTitle: String { Self.websiteTitle(selection, websites: websites) }
+    static func websiteTitle(_ selection: WorkspaceSelection, websites: [WebItem]) -> String {
+        guard case let .web(id) = selection,
+              let item = id == WebItem.chatGPTID ? WebItem.chatGPT : websites.first(where: { $0.id == id }) else { return "Web" }
         let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty { return name }
         if let host = item.url.host, !host.isEmpty { return host }
@@ -684,12 +686,17 @@ final class WorkspaceStore: ObservableObject {
         try replaceTasks(updated)
     }
 
+    func canPlaceTask(_ id: UUID, inToday: Bool, relativeTo targetID: UUID?) -> Bool {
+        guard !isReadOnly, targetID != id, tasks.contains(where: { $0.id == id && !$0.isCompleted }) else { return false }
+        guard let targetID else { return true }
+        return (inToday ? todayTasks : inboxTasks).contains { $0.id == targetID }
+    }
+
     /// The same ordering path serves drag placement and the existing move menu.
-    func placeTask(_ id: UUID, inToday: Bool, relativeTo targetID: UUID? = nil) {
-        guard !isReadOnly, targetID != id,
-              let source = tasks.first(where: { $0.id == id }), !source.isCompleted else { return }
+    @discardableResult
+    func placeTask(_ id: UUID, inToday: Bool, relativeTo targetID: UUID? = nil) -> Bool {
+        guard canPlaceTask(id, inToday: inToday, relativeTo: targetID) else { return false }
         let current = inToday ? todayTasks : inboxTasks
-        guard targetID == nil || current.contains(where: { $0.id == targetID }) else { return }
         let sourceIndex = current.firstIndex(where: { $0.id == id })
         var ordered = current.map(\.id).filter { $0 != id }
         if let targetID, let targetIndex = ordered.firstIndex(of: targetID) {
@@ -700,7 +707,7 @@ final class WorkspaceStore: ObservableObject {
         }
         let start = nextOrder()
         var updated = tasks
-        guard let index = updated.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = updated.firstIndex(where: { $0.id == id }) else { return false }
         updated[index].schedule(inToday ? today : nil)
         updated[index].filed = nil
         // Use fresh global orders so every section remains stable after a move or restart.
@@ -711,7 +718,7 @@ final class WorkspaceStore: ObservableObject {
         draggedTaskID = nil
         hoveredTaskSection = nil
         hoveredTaskID = nil
-        commitTasks(updated)
+        return commitTasks(updated)
     }
 
     func moveTask(_ id: UUID, by offset: Int) {

@@ -14,7 +14,7 @@ enum ThreadStoreError: LocalizedError {
         case .invalidHierarchy(let reason), .invalidFile(let reason): return reason
         case .externalChange: return "Markdown files changed outside SidePad. Your draft was not saved. Reload the files, then review or save your draft as a new Thread."
         case .readOnly(let reason): return "Threads are read-only until a successful reload. \(reason)"
-        case .recoveryRequired(let path): return "An interrupted Thread transaction needs recovery. Original files and planned changes are preserved at \(path). See docs/threads/MARKDOWN_SCHEMA.md before reloading."
+        case .recoveryRequired(let path): return "An interrupted Thread transaction needs recovery. Original files and planned changes are preserved at \(path). Quit SidePad and back up the entire Threads folder before reviewing the original and proposed changes."
         }
     }
 }

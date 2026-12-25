@@ -58,10 +58,14 @@ Demo Workspace-v1/
 .worktrees/
 .codex/
 /.portfolio-release/
+
+# Local development notes, tests, and captured evidence
+/LocalOnly/
 /dev plan/
 /DEVELOPMENT_REPORT.md
-/docs/screenshots/
-/docs/verification/
-/docs/threads-prototype-guide-*/
-/docs/threads/v2-evidence/
-/docs/threads-v2/
+/docs/
+/qa/
+/Tests/
+/scripts/probes/
+/scripts/phase-ii-probe.sh
+/scripts/test.sh

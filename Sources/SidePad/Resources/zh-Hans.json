@@ -77,7 +77,7 @@
   "Allow this notebook and future edits to sync both ways. Anyone with page access may read them. A checklist typed here is part of the text. Private task rows are excluded. Broad or ambiguous replacements may require editing in Notion.": "允许此笔记本及后续更改双向同步。能访问页面的人都可以阅读。正文中的清单会一并同步，独立的私有任务行不会上传。大范围或有歧义的替换可能需要在 Notion 中编辑。",
   "Always on Top": "始终置顶",
   "An existing migration backup does not match the source; no project was changed.": "已有迁移备份与源文件不一致，未更改任何项目。",
-  "An interrupted Thread transaction needs recovery. Original files and planned changes are preserved at {0}. See docs/threads/MARKDOWN_SCHEMA.md before reloading.": "有中断的项目操作需要恢复。原始文件和计划更改保存在 {0}。重新载入前请参阅 docs/threads/MARKDOWN_SCHEMA.md。",
+  "An interrupted Thread transaction needs recovery. Original files and planned changes are preserved at {0}. Quit SidePad and back up the entire Threads folder before reviewing the original and proposed changes.": "有中断的项目操作需要恢复。原始文件和计划更改保存在 {0}。请先退出 SidePad 并备份整个 Threads 文件夹，再核对原始文件和计划更改。",
   "An unfinished task named ‘{0}’ already exists with the same parent, due date and priority. Use the existing task.": "已有名为“{0}”且上级、截止日期和优先级都相同的未完成任务，请使用现有任务。",
   "Application": "应用",
   "Apply Changes": "应用更改",

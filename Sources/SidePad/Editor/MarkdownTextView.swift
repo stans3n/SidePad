@@ -18,6 +18,15 @@ final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDelegate 
     private let history = UndoManager()
     override var undoManager: UndoManager? { history }
 
+    // In an inactive panel a click that only makes the window key can
+    // leave the first keystroke in Add Task. Let AppKit deliver that same
+    // click to the editable note without changing passive reveal or Tab.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        if event?.type == .leftMouseDown, isEditable,
+           let panel = window as? SidePadPanel, !panel.hasMarkedInput { return true }
+        return super.acceptsFirstMouse(for: event)
+    }
+
     // Even a plain NSTextView normally accepts HTML, RTFD and files. Only
     // accept the native plain string type that this editor itself can write.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {

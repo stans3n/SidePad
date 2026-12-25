@@ -107,7 +107,7 @@ final class EdgeTriggerMonitor: NSObject {
 
     func pointerChanged(mayReveal: Bool, at point: NSPoint = NSEvent.mouseLocation) {
         guard running, controller.needsEdgeMonitor else { return }
-        guard !controller.isAnimating, !controller.suspendsAutoHide else { clearDeadline(); return }
+        guard !controller.suspendsAutoHide else { clearDeadline(); return }
         guard controller.isShown else {
             clearDeadline()
             guard mayReveal, let screen = WindowGeometry.screen(containing: point),
@@ -116,6 +116,9 @@ final class EdgeTriggerMonitor: NSObject {
             controller.show(on: screen, anchorY: point.y)
             return
         }
+        // Re-entry may reverse a dismissal. Only suppress the leave deadline
+        // during the incoming flight, not the pointer event that opens it.
+        guard !controller.isAnimating else { clearDeadline(); return }
         let corridor = WindowGeometry.interactionCorridor(visible: controller.visibleFrame,
             hidden: controller.hiddenFrame, edge: controller.store.side)
         let now = ProcessInfo.processInfo.systemUptime
