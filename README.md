@@ -1,6 +1,6 @@
 # SidePad
 
-**0.8.1** · macOS 26+ · English & 简体中文 · [MIT](LICENSE)
+**0.9.0** · macOS 26+ · English & 简体中文 · [MIT](LICENSE)
 
 [English](#english) · [简体中文](#简体中文) · [Keyboard shortcuts / 快捷键](#shortcuts)
 
@@ -31,6 +31,8 @@ Finder will select **SidePad.app**. Drag it to **Applications**, then open it fr
 2. Draft the agenda in the notebook beside your tasks. Use the toolbar to add headings, links and checklists. In a narrow panel, open **Aa** to see the formatting tools and Markdown source.
 3. Press **⌥⌘E** to keep the agenda beside your meeting window. Right-click the menu bar icon to choose **Dock to Left** or **Dock to Right**. Choose **Pin** to keep the panel visible or **Auto Hide** to let it slide away.
 4. For a follow-up without a date, press **⌘N** and choose **Inbox** under **Place in**. In **Tasks**, drag it from **Inbox** to **Today** when you're ready to work on it.
+
+The edge panel remembers each page’s size after you drag its edge. Today and Tasks start at the same width. In Tasks, use **Inbox** in the header to jump to unscheduled items. Use **⌘Z** to undo a completion or move. The navigation rail sits on the left when docked right and on the right when docked left.
 
 ### Pick up a project later
 
@@ -69,6 +71,8 @@ open -R .build/SidePad.app
 2. 在任务旁边的笔记本里起草议程。用工具栏插入标题、链接和清单。面板较窄时，点 **Aa** 就能查看格式工具或切换到 Markdown 源码。
 3. 按 **⌥⌘E**，把议程放在会议窗口旁。右键点按菜单栏图标，选择**停靠在左侧**或**停靠在右侧**。选择**固定**可让面板保持可见，也可以开启**自动隐藏**。
 4. 会后有暂时定不下日期的事项，按 **⌘N**，在“添加到”中选择**收件箱**。准备开始时，打开**任务**，把它从**收件箱**拖到**今天**。
+
+贴边时，今天和任务默认同宽。拖动边缘调整大小后，SidePad 会分别记住各栏目的尺寸。在任务页点击顶部的**收件箱**可直达未排期事项，按 **⌘Z** 可撤销完成或移动操作。导航栏始终朝向屏幕内侧，右侧呼出时在面板左边，左侧呼出时在面板右边。
 
 ### 继续上次的项目
 

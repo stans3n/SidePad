@@ -3,6 +3,7 @@ import AppKit
 enum WindowGeometry {
     static let dockWidth: CGFloat = 480
     static let todayWidth: CGFloat = 390
+    static let compactHeight: CGFloat = 450
     // Leave room for the fixed controls, grip and at least one scrollable item.
     static let todayMinimumHeight: CGFloat = 240
     static let todaySafetyMargin: CGFloat = 12
@@ -28,24 +29,29 @@ enum WindowGeometry {
     static func dockedFrame(usable: NSRect, edge: DockEdge, presentation: WorkspacePresentation,
                             heightRatio: Double? = nil, anchorY: CGFloat? = nil,
                             savedSize: CGSize? = nil, todayHeight: CGFloat? = nil) -> NSRect {
-        let preferredWidth = savedSize?.width ?? (presentation == .today ? todayWidth : dockWidth)
+        let preferredWidth = savedSize?.width ?? (presentation == .today || presentation == .tasks ? todayWidth : dockWidth)
         let width = min(usable.width, max(min(280, usable.width), preferredWidth))
         let height: CGFloat
+        let manualHeight = savedSize.flatMap { $0.height > 0 ? $0.height : nil }
         switch presentation {
         case .today:
-            height = fittedTodayHeight(todayHeight ?? 280, usable: usable)
+            if let saved = manualHeight {
+                height = min(usable.height, max(todayMinimumHeight, saved))
+            } else {
+                height = fittedTodayHeight(todayHeight ?? compactHeight, usable: usable)
+            }
         case .tasks:
-            height = savedSize?.height ?? heightRatio.map { usable.height * CGFloat($0) }
-                ?? min(usable.height, min(680, max(440, usable.height * 0.62)))
+            height = manualHeight ?? heightRatio.map { usable.height * CGFloat($0) }
+                ?? min(usable.height, min(680, max(520, usable.height * 0.66)))
         case .threads:
-            height = savedSize?.height ?? heightRatio.map { usable.height * CGFloat($0) }
+            height = manualHeight ?? heightRatio.map { usable.height * CGFloat($0) }
                 ?? min(usable.height, min(760, max(560, usable.height * 0.75)))
         case .web:
             let ratio = min(maximumWebHeightRatio, max(minimumWebHeightRatio,
                 CGFloat(heightRatio ?? Double(defaultWebHeightRatio))))
-            height = savedSize?.height ?? min(usable.height, max(min(320, usable.height), usable.height * ratio))
+            height = manualHeight ?? min(usable.height, max(min(320, usable.height), usable.height * ratio))
         }
-        let preferredHeight = presentation == .today || savedSize == nil ? height.rounded(.up) : height
+        let preferredHeight = manualHeight == nil ? height.rounded(.up) : height
         let boundedHeight = min(usable.height, presentation == .today ? preferredHeight : max(280, preferredHeight))
         let x = edge == .right ? usable.maxX - width : usable.minX
         // Integralizing the entire rect grows both edges around half-point
@@ -53,6 +59,31 @@ enum WindowGeometry {
         let origin = anchorY.map { ($0 - boundedHeight / 2).rounded() } ?? usable.maxY - boundedHeight
         let y = min(usable.maxY - boundedHeight, max(usable.minY, origin))
         return NSRect(x: x, y: y, width: width, height: boundedHeight)
+    }
+
+    // Resolve pointer-centred reveal once. Later page changes preserve that
+    // top edge (or the bottom edge when revealed against the Dock).
+    enum DockAnchor: Equatable {
+        case top(CGFloat), bottom(CGFloat)
+
+        init(frame: NSRect, usable: NSRect) {
+            if frame.minY <= usable.minY + 1 && frame.maxY < usable.maxY - 1 {
+                self = .bottom(usable.minY)
+            } else {
+                self = .top(frame.maxY)
+            }
+        }
+
+        func position(_ frame: NSRect, in usable: NSRect) -> NSRect {
+            var result = frame
+            let origin: CGFloat
+            switch self {
+            case .top(let y): origin = y - frame.height
+            case .bottom(let y): origin = y
+            }
+            result.origin.y = min(usable.maxY - frame.height, max(usable.minY, origin))
+            return result
+        }
     }
 
     static func hiddenFrame(_ visible: NSRect, screen: NSRect, edge: DockEdge) -> NSRect {

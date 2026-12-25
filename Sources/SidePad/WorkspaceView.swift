@@ -12,6 +12,8 @@ enum RailMetrics {
     static let dividerPadding: CGFloat = 2
     static let verticalPadding: CGFloat = 7
     static let gripHeight: CGFloat = 16
+    // Projects and one site, the separator, and the three footer actions.
+    static let footerThreshold = 5 * (itemHeight + itemSpacing) + 2 * dividerPadding + 1
     static func requiredHeight(websiteCount: Int) -> CGFloat {
         // Two top actions, three pages, a drag grip, divider and three bottom actions.
         let count = CGFloat(8 + max(0, websiteCount))
@@ -31,17 +33,31 @@ enum RailMetrics {
 
 enum TaskLayout {
     static let rowSpacing: CGFloat = 2
-    static let rowPadding: CGFloat = 4
+    static let rowPadding: CGFloat = 2
     static let sectionSpacing: CGFloat = 8
     static let readable: CGFloat = 700
     static func inset(_ width: CGFloat) -> CGFloat { width < 380 ? 10 : 22 }
-    static let checkboxSpacing: CGFloat = 4
-    static let iconColumnWidth: CGFloat = 36
+    // Preserve the native Inbox popup's 36-point target and center its glyph
+    // on the same axis as the checkboxes and disclosure control.
+    static let iconColumnWidth = PadStyle.controlHeight
+    static let columnSpacing: CGFloat = 4
+    static let titleInset = iconColumnWidth + columnSpacing
+    static let actionColumnWidth = PadStyle.iconTarget
+
+    @ViewBuilder static func focusRing(_ focused: Bool) -> some View {
+        if focused {
+            PadStyle.shape.strokeBorder(Color.accentColor, lineWidth: 1.5).allowsHitTesting(false)
+        }
+    }
 }
 
 enum HeaderMetrics {
     static let regularHeight: CGFloat = 44
     static let todayHeight: CGFloat = 58
+    static let taskHeader = PadStyle.iconTarget + TaskLayout.rowSpacing
+    static let listTop: CGFloat = 10
+    static let edgeTasksHeight = todayHeight + listTop - taskHeader
+    static let resizeGrip: CGFloat = 8
 }
 
 private struct RailChevron: Shape {
@@ -215,10 +231,11 @@ struct WorkspaceView: View {
     let beginMove: (NSPoint) -> Void
     let move: (NSPoint) -> Void
     let endMove: (NSPoint) -> Void
-    let beginResize: (NSPoint) -> Void
+    let beginResize: (NSPoint, Bool) -> Void
     let resize: (NSPoint) -> Void
     let endResize: (NSPoint) -> Void
-    let preferredTodayHeight: (CGFloat) -> Void
+    @State private var inboxRequest = 0
+    @State private var reading = TaskReadingPosition()
     let actionMenuInteraction: (Bool) -> Void
     let dismissSidebar: () -> Void
     @State private var addTracking = false
@@ -232,6 +249,8 @@ struct WorkspaceView: View {
     @State private var popoverFromMenu = false
     @State private var progressTarget: ProgressMemoryTarget?
     private var isEdge: Bool { presentation.mode == .edge }
+    private var docked: Bool { isEdge && store.placement != .floating }
+    // The rail faces the workspace, opposite the attached screen edge.
     private var leadingRail: Bool { !isEdge || store.side == .right }
 
     var body: some View {
@@ -309,29 +328,70 @@ struct WorkspaceView: View {
     private var page: some View {
         let scope = store.selection == .tasks ? store.overview.scope
             : (store.selection == .today ? store.dayPlan.scope : TaskScope([]))
-        return VStack(spacing: 0) {
-            if store.selection == .today || store.selection == .tasks { header(scope) }
-            if let error = store.persistenceError ?? store.taskError {
-                ScrollView {
-                    PadNotice(message: error, dismiss: store.persistenceError == nil ? { store.taskError = nil } : nil)
-                        .padding(.horizontal, PadStyle.gutter).padding(.vertical, PadStyle.rowInset)
+        let rail = RailMetrics.width(store.railWidthPreference)
+        let target = docked ? presentation.edgeTarget : nil
+        let web = docked ? presentation.webTarget : nil
+        let alignment: Alignment = docked && store.side == .right ? .topTrailing : .topLeading
+        let browsing = store.selection.presentation == .web
+        return GeometryReader { viewport in
+            ZStack(alignment: alignment) {
+                // Keep a loaded page mounted across native tabs. Its size
+                // changes only for a new Web target or a user resize.
+                if let item = browserItem {
+                    WebWorkspaceView(item: item, webContent: webContent)
+                        .frame(width: web.map { max(0, $0.width - rail) },
+                               height: web.map { max(0, $0.height - HeaderMetrics.resizeGrip) })
+                        .opacity(browsing ? 1 : 0)
+                        .allowsHitTesting(browsing)
+                        .accessibilityHidden(!browsing)
+                        .disabled(!browsing || store.isReadOnly)
                 }
-                .frame(maxHeight: 80)
+                VStack(spacing: 0) {
+                    if store.selection == .today || store.selection == .tasks { header(scope) }
+                    if let error = store.persistenceError ?? store.taskError {
+                        let drafts = store.isReadOnly ? entries.unsavedText(in: store) : ""
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: PadStyle.rowInset) {
+                                PadNotice(message: error, dismiss: store.persistenceError == nil ? { store.taskError = nil } : nil)
+                                if !drafts.isEmpty {
+                                    Text(tr("Copy unsaved text before reopening.")).font(PadStyle.secondary.weight(.semibold))
+                                    Text(verbatim: drafts).font(PadStyle.body).textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .padding(.horizontal, PadStyle.gutter).padding(.vertical, PadStyle.rowInset)
+                        }
+                        .frame(maxHeight: drafts.isEmpty ? 80 : 116)
+                        .background(PadStyle.surface)
+                    }
+                    if !browsing { content(scope).disabled(store.isReadOnly) }
+                }
+                .frame(width: target.map { max(0, $0.width - rail) },
+                       height: target.map { max(0, $0.height - HeaderMetrics.resizeGrip) }, alignment: .top)
             }
-            content(scope)
-                .disabled(store.isReadOnly)
-            if isEdge && store.placement != .floating && store.selection.presentation != .today {
-                InteractionRegion(kind: .resize, began: beginResize, changed: resize, ended: endResize)
-                    .frame(height: 8)
+            .frame(width: viewport.size.width, height: viewport.size.height, alignment: alignment)
+            .clipped()
+            .contentShape(Rectangle())
+        }
+        .padding(.bottom, docked ? HeaderMetrics.resizeGrip : 0)
+        .overlay(alignment: .bottom) {
+            if docked {
+                InteractionRegion(kind: .resize, began: { beginResize($0, false) }, changed: resize, ended: endResize)
+                    .frame(height: HeaderMetrics.resizeGrip)
                     .help(tr("Drag to resize the workspace"))
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if isEdge && store.placement == .floating { floatingResizeHandle }
+            if isEdge && !docked { floatingResizeHandle }
         }
         .overlay(alignment: store.side == .right ? .bottomLeading : .bottomTrailing) {
-            if isEdge && store.placement != .floating && store.selection.presentation == .today { todayWidthResizeHandle }
+            if docked && store.selection.presentation == .today { todayWidthResizeHandle }
         }
+    }
+
+    private var browserItem: WebItem? {
+        if case let .web(id) = store.selection { return store.webItem(id: id) }
+        return webContent.activeID.flatMap { store.webItem(id: $0) }
     }
 
     private var moveRegion: InteractionRegion {
@@ -351,25 +411,33 @@ struct WorkspaceView: View {
                         Spacer(minLength: 0)
                         if let status = scope.status {
                             Text(status).font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
-                                .lineLimit(1).fixedSize().allowsHitTesting(false)
+                                .lineLimit(1).allowsHitTesting(false).layoutPriority(-1)
+                        }
+                        if isEdge {
+                            Button { inboxRequest += 1 } label: {
+                                Label(tr("Inbox"), systemImage: "tray")
+                                    .font(PadStyle.secondary).fixedSize()
+                                    .padding(.horizontal, 6).frame(minHeight: PadStyle.iconTarget)
+                            }
+                            .buttonStyle(PadRowStyle()).foregroundStyle(.tint)
                         }
                     }
                     .frame(maxWidth: TaskLayout.readable)
                     .padding(.horizontal, isEdge ? 10 : PadStyle.gutter)
                 }
             }
-            .frame(height: store.selection == .today ? HeaderMetrics.todayHeight : HeaderMetrics.regularHeight)
+            .frame(height: store.selection == .today ? HeaderMetrics.todayHeight : (isEdge ? HeaderMetrics.edgeTasksHeight : HeaderMetrics.regularHeight))
     }
 
     private var todayWidthResizeHandle: some View {
-        InteractionRegion(kind: .resizeWidth, began: beginResize, changed: resize, ended: endResize)
+        InteractionRegion(kind: .resizeWidth, began: { beginResize($0, true) }, changed: resize, ended: endResize)
             .frame(width: 9, height: 42)
             .padding(.bottom, 8)
             .help(tr("Drag to resize Today width"))
     }
 
     private var floatingResizeHandle: some View {
-        InteractionRegion(kind: .resize, began: beginResize, changed: resize, ended: endResize)
+        InteractionRegion(kind: .resize, began: { beginResize($0, false) }, changed: resize, ended: endResize)
         .frame(width: 20, height: 20)
         .padding(3)
     }
@@ -378,17 +446,14 @@ struct WorkspaceView: View {
         Group {
             switch store.selection {
             case .today:
-                TodayView(scope: scope, store: store, preferredHeight: preferredTodayHeight,
+                TodayView(scope: scope, store: store, reading: reading,
                           openTaskHistory: { progressTarget = .task($0) })
             case .tasks:
-                TasksView(scope: scope, store: store, openTaskHistory: { progressTarget = .task($0) })
+                TasksView(scope: scope, store: store, reading: reading, inboxRequest: inboxRequest, openTaskHistory: { progressTarget = .task($0) })
             case .threads:
                 ThreadsView(workspace: store, threads: threads, settings: aiSettings, attachments: attachments,
                             coordinator: threadsCoordinator, viewState: threadsViewState, moveRegion: moveRegion)
-            case let .web(id):
-                if let item = store.webItem(id: id) {
-                    WebWorkspaceView(item: item, webContent: webContent)
-                }
+            case .web: EmptyView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -398,7 +463,7 @@ struct WorkspaceView: View {
         VStack(spacing: 3) {
             moveRegion.frame(height: max(44, presentation.titleInset))
                 .accessibilityLabel(tr("Drag SidePad window"))
-            navigation
+            navigation()
             bottomActions
         }
         .padding(.horizontal, 10).padding(.bottom, 10)
@@ -413,15 +478,19 @@ struct WorkspaceView: View {
     }
     private var actionHeight: CGFloat { isEdge ? RailMetrics.itemHeight : PadStyle.controlHeight }
 
-    private var navigation: some View {
+    @ViewBuilder private var taskNavigation: some View {
+        navigationButton("calendar", tr("Today"), selected: !covered && store.selection == .today) {
+            select(.today)
+        }
+        navigationButton("checklist", tr("Tasks"), selected: !covered && store.selection == .tasks) {
+            select(.tasks)
+        }
+    }
+
+    private func navigation(scrollActions: Bool = false) -> some View {
         ScrollView {
             VStack(spacing: isEdge ? RailMetrics.itemSpacing : 3) {
-                navigationButton("calendar", tr("Today"), selected: !covered && store.selection == .today) {
-                    select(.today)
-                }
-                navigationButton("checklist", tr("Tasks"), selected: !covered && store.selection == .tasks) {
-                    select(.tasks)
-                }
+                if !isEdge { taskNavigation }
                 navigationButton("folder", tr("Projects"),
                                  selected: !covered && store.selection == .threads) { select(.threads) }
                 if isEdge {
@@ -433,6 +502,10 @@ struct WorkspaceView: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(store.webItems) { item in websiteButton(item, width: actionWidth, named: !isEdge) }
+                if scrollActions {
+                    Divider().opacity(0.55).padding(.vertical, RailMetrics.dividerPadding)
+                    bottomActions
+                }
             }
         }
         .scrollIndicators(isEdge ? .never : .automatic, axes: .vertical)
@@ -566,8 +639,16 @@ struct WorkspaceView: View {
             moveRegion.frame(width: hit, height: RailMetrics.gripHeight)
                 .overlay { Capsule().fill(Color.secondary.opacity(0.55)).frame(width: 18, height: 3).allowsHitTesting(false) }
                 .help(tr("Drag SidePad window")).accessibilityLabel(tr("Drag SidePad window"))
-            navigation
-            bottomActions
+            taskNavigation
+            // Keep both task buttons at the same coordinates even when the
+            // user scrolls to a site at the end of a long list.
+            GeometryReader { space in
+                let compact = space.size.height < RailMetrics.footerThreshold
+                VStack(spacing: RailMetrics.itemSpacing) {
+                    navigation(scrollActions: compact)
+                    if !compact { bottomActions }
+                }
+            }
         }
         .padding(.vertical, RailMetrics.verticalPadding)
         .frame(width: RailMetrics.width(store.railWidthPreference))
@@ -576,6 +657,7 @@ struct WorkspaceView: View {
         .overlay(alignment: leadingRail ? .trailing : .leading) {
             Rectangle().fill(PadStyle.separator).frame(width: PadStyle.outline)
         }
+        .zIndex(1)
     }
 
     private func select(_ selection: WorkspaceSelection) {
@@ -638,6 +720,12 @@ final class TaskEntryDrafts: ObservableObject {
     @Published var inbox = ""
     @Published var inboxKind = CaptureKind.task
     @Published var planned: [PlanDay: String] = [:]
+
+    func unsavedText(in store: WorkspaceStore) -> String {
+        let titles = store.tasks.compactMap { store.titleDrafts[$0.id] }
+        let additions = planned.keys.sorted().compactMap { planned[$0] } + [inbox]
+        return (titles + additions).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
 
     func commit(toToday: Bool, in store: WorkspaceStore) {
         guard store.capture(toToday ? today : inbox, kind: toToday ? .task : inboxKind,
@@ -729,7 +817,7 @@ private struct TaskEntryView: View {
     }
 
     var body: some View {
-        HStack(spacing: TaskLayout.checkboxSpacing) {
+        HStack(spacing: TaskLayout.columnSpacing) {
             ZStack {
                 Image(systemName: "plus").font(PadStyle.icon)
                     .foregroundStyle(focused ? Color.accentColor : Color.secondary)
@@ -754,17 +842,17 @@ private struct TaskEntryView: View {
                 .onSubmit(submit)
                 .onExitCommand { focused = false }
                 .accessibilityLabel(prompt).help(tr("Return to add · Shift-Return for a new line"))
-                .padding(.trailing, PadStyle.rowInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if !input.wrappedValue.isEmpty {
                 Button(action: submit) { Image(systemName: "arrow.up.circle.fill").padIcon(tr("Save item")) }
                     .buttonStyle(PadRowStyle()).foregroundStyle(Color.accentColor)
+            } else {
+                Color.clear.frame(width: TaskLayout.actionColumnWidth, height: PadStyle.iconTarget)
             }
         }
         .font(PadStyle.body)
         .background(hovered ? PadStyle.hover : Color.clear, in: PadStyle.shape)
-        .overlay {
-            if focused { PadStyle.shape.strokeBorder(Color.accentColor, lineWidth: 1.5).allowsHitTesting(false) }
-        }
+        .overlay { TaskLayout.focusRing(focused) }
         .contentShape(Rectangle()).onTapGesture { focused = true }.onHover { hovered = $0 }
         .padding(.vertical, TaskLayout.rowPadding)
     }
@@ -781,18 +869,28 @@ struct TaskRow: View {
     @EnvironmentObject private var coordinator: ThreadsCoordinator
     @State private var scheduling = false
     @State private var filing = false
-    @State private var editing = false
-    @State private var title = ""
+    @Environment(\.workspaceComposing) private var composing
+    @State private var editPage: WorkspaceSelection?
+    @State private var title: String?
     @FocusState private var titleFocused: Bool
 
+    private var editing: Bool { title != nil || store.titleDrafts[task.id] != nil }
+
+    private var titleInput: Binding<String> {
+        Binding(get: { title ?? store.titleDrafts[task.id] ?? task.title }, set: { newValue in
+            title = newValue
+            store.titleDrafts[task.id] = newValue
+        })
+    }
+
     var body: some View {
-        HStack(spacing: TaskLayout.checkboxSpacing) {
+        HStack(spacing: TaskLayout.columnSpacing) {
             if task.isAction {
                 Button { store.toggleCompleted(task.id) } label: {
                     Image(systemName: task.isCompleted ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 16))
                         .foregroundStyle(task.isCompleted ? Color.secondary : Color.accentColor)
-                        .frame(width: TaskLayout.iconColumnWidth, height: 36)
+                        .frame(width: TaskLayout.iconColumnWidth, height: PadStyle.controlHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PadRowStyle())
@@ -804,42 +902,35 @@ struct TaskRow: View {
                     .accessibilityLabel(tr(task.kind?.rawValue ?? "Note"))
             }
             if editing {
-                TextField(task.isAction ? tr("Task title") : tr("Text"), text: $title, axis: .vertical)
-                    .lineLimit(1...8).textFieldStyle(.plain)
-                    .focused($titleFocused).padding(.vertical, 6).padField(focused: titleFocused)
-                    .onSubmit { finishEditing() }
-                    .onExitCommand { editing = false; titleFocused = false }
-                    .onChange(of: titleFocused) { _, focused in if !focused { finishEditing() } }
-                    .onAppear { titleFocused = true }
+                titleContent
+            } else if task.isCompleted {
+                titleView
             } else {
-                if task.isCompleted {
-                    titleView
-                } else {
-                    titleView.overlay {
-                        TaskDragSurface(title: task.title,
-                            clicked: activateTitle,
-                            dragBegan: { store.draggedTaskID = task.id },
-                            dragEnded: {
-                                store.draggedTaskID = nil
-                                store.hoveredTaskID = nil
-                                store.hoveredTaskSection = nil
-                            })
-                    }
+                titleView.overlay {
+                    TaskDragSurface(title: task.title,
+                        clicked: activateTitle,
+                        dragBegan: { store.draggedTaskID = task.id },
+                        dragEnded: {
+                            store.draggedTaskID = nil
+                            store.hoveredTaskID = nil
+                            store.hoveredTaskSection = nil
+                        })
                 }
             }
             Menu {
                 taskActions
             } label: {
                 Image(systemName: "ellipsis")
-                    .frame(width: PadStyle.iconTarget, height: PadStyle.iconTarget)
+                    .frame(width: TaskLayout.actionColumnWidth, height: PadStyle.iconTarget)
                     .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
-            .frame(width: PadStyle.iconTarget, height: PadStyle.iconTarget)
+            .frame(width: TaskLayout.actionColumnWidth, height: PadStyle.iconTarget)
             .help(task.isAction ? tr("Task actions") : tr("Item actions"))
             .accessibilityLabel(tr("Actions for {0}", task.title))
         }
+        .overlay { TaskLayout.focusRing(titleFocused) }
         .padding(.vertical, TaskLayout.rowPadding)
         .font(PadStyle.body)
         .contextMenu { taskActions }
@@ -890,40 +981,69 @@ struct TaskRow: View {
         do { try store.classify(task.id, as: kind, retain: retain) }
         catch { store.taskError = error.localizedDescription }
     }
-    private func beginEditing() { title = task.title; editing = true }
+    private func beginEditing() {
+        if editing { titleFocused = true; return }
+        title = task.title
+        editPage = store.selection
+    }
     private func activateTitle() {
         if let openHistory { openHistory() }
         else { beginEditing() }
     }
-    private var titleView: some View {
-        Button(action: activateTitle) {
-            VStack(alignment: .leading, spacing: 2) {
+    // Only the title changes control when editing. Keep the same proposed
+    // width, minimum hit height and secondary lines in both states.
+    private var titleContent: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if editing {
+                TextField(task.isAction ? tr("Task title") : tr("Text"), text: titleInput, axis: .vertical)
+                    .lineLimit(1...8).textFieldStyle(.plain)
+                    .focused($titleFocused)
+                    .onSubmit { finishEditing() }
+                    .onExitCommand { endEditing() }
+                    .onChange(of: titleFocused) { _, focused in if !focused { finishEditing() } }
+                    .onAppear {
+                        // Only an explicit Edit action requests the keyboard.
+                        if editPage != nil { titleFocused = true }
+                        editPage = store.selection
+                    }
+            } else {
                 Text(verbatim: task.title)
-                    .font(PadStyle.body)
                     .strikethrough(task.isCompleted)
                     .foregroundStyle(task.isCompleted ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
-                if store.selection != .today, let date = task.scheduled, date != store.today {
-                    Text(tr("Planned {0}", date.localNoon.display(time: .omitted)))
-                        .font(PadStyle.secondary).foregroundStyle(.secondary)
-                }
-                if task.isAction, let due = task.dueDate {
-                    Text(tr("Due {0}", due.display(time: .omitted)))
-                        .font(PadStyle.secondary).foregroundStyle(.secondary)
-                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(minHeight: 36)
-            .contentShape(Rectangle())
+            if store.selection != .today, let date = task.scheduled, date != store.today {
+                Text(tr("Planned {0}", date.localNoon.display(time: .omitted)))
+                    .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
+            }
+            if task.isAction, let due = task.dueDate {
+                Text(tr("Due {0}", due.display(time: .omitted)))
+                    .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .font(PadStyle.body)
+        .frame(maxWidth: .infinity, minHeight: PadStyle.controlHeight, alignment: .leading)
+    }
+    private var titleView: some View {
+        Button(action: activateTitle) {
+            titleContent.contentShape(Rectangle())
         }
         .buttonStyle(PadRowStyle())
         .accessibilityLabel(openHistory == nil ? tr("Edit {0}", task.title) : tr("Progress for {0}", task.title))
         .help(openHistory == nil ? tr("Edit task") : tr("View progress history; use Edit in the task menu to rename"))
     }
     private func finishEditing() {
-        guard editing else { return }
-        if title != task.title { store.updateTask(task.id, title: title) }
-        editing = false
+        guard editing, editPage == store.selection, !composing() else { return }
+        let value = titleInput.wrappedValue
+        guard value == task.title || store.updateTask(task.id, title: value) else { return }
+        endEditing()
+    }
+
+    private func endEditing() {
+        store.titleDrafts[task.id] = nil
+        title = nil
+        editPage = nil
+        titleFocused = false
     }
 }
 
@@ -1021,13 +1141,21 @@ private struct TaskSection: View {
     var dropToToday: Bool? = nil
     let openTaskHistory: (UUID) -> Void
     var completed = false
-    @State private var expanded = false
+    var reading: TaskReadingPosition?
+    private var expanded: Bool { reading?.completedExpanded == true }
     @State private var confirmingClear = false
     private var heading: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text(title).font(PadStyle.heading).accessibilityAddTraits(.isHeader)
-            Text("\(tasks.count)").font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
-        }
+        Text(title)
+            .font(PadStyle.heading)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.leading, TaskLayout.titleInset)
+            .overlay(alignment: .leading) {
+                if completed {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(PadStyle.metadata.weight(.semibold)).foregroundStyle(.secondary)
+                        .frame(width: TaskLayout.iconColumnWidth).accessibilityHidden(true)
+                }
+            }
     }
     private var rows: some View {
         ForEach(tasks) { task in
@@ -1055,19 +1183,15 @@ private struct TaskSection: View {
     private var section: some View {
         VStack(alignment: .leading, spacing: TaskLayout.rowSpacing) {
             if showHeader {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: TaskLayout.columnSpacing) {
                     if completed {
-                        Button { expanded.toggle() } label: {
-                            HStack {
-                                heading
-                                Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                                    .font(PadStyle.metadata).foregroundStyle(.secondary)
-                            }.contentShape(Rectangle())
+                        Button { reading?.completedExpanded.toggle() } label: {
+                            heading.frame(minHeight: PadStyle.iconTarget).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PadRowStyle())
                         .accessibilityValue(expanded ? tr("Expanded") : tr("Collapsed"))
                     } else { heading }
-                    Spacer()
+                    Spacer(minLength: 0)
                     if completed, !tasks.isEmpty {
                         Button(tr("Clear…")) { confirmingClear = true }
                             .controlSize(.small).buttonStyle(.borderless)
@@ -1079,9 +1203,13 @@ private struct TaskSection: View {
                                 Text(tr("This removes completed tasks and their local task history across all projects. Saved project checkpoints remain. This cannot be undone."))
                             }
                     }
+                    Text(tasks.count, format: .number)
+                        .font(PadStyle.secondary).monospacedDigit().foregroundStyle(.secondary)
+                        .fixedSize()
+                        .padding(.trailing, PadStyle.rowInset)
+                        .frame(minWidth: TaskLayout.actionColumnWidth, alignment: .trailing)
                 }
-                .frame(minHeight: 24)
-                .padding(.bottom, 3)
+                .frame(minHeight: PadStyle.iconTarget)
             }
             if !completed || expanded {
                 if tasks.count > 40 {
@@ -1101,7 +1229,7 @@ private struct TaskSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(.vertical, showHeader ? 8 : 3)
+        .padding(.vertical, 3)
         .background(highlighted ? PadStyle.selection : Color.clear, in: PadStyle.shape)
         .contentShape(Rectangle())
     }
@@ -1120,27 +1248,39 @@ private struct TaskDragAndDrop: ViewModifier {
     }
 }
 
-private struct NativePage<Content: View>: View {
-    @ViewBuilder let content: Content
-    var body: some View {
-        GeometryReader { proxy in
-            ScrollView {
-                content
-                    .frame(maxWidth: TaskLayout.readable, alignment: .leading)
-                    .padding(.horizontal, TaskLayout.inset(proxy.size.width))
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity)
-            }
-        }
+@MainActor @Observable
+final class TaskReadingPosition {
+    @ObservationIgnored var offsets: [WorkspaceSelection: CGFloat] = [:]
+    var completedExpanded = false
+    var expandedDay: PlanDay?
+}
+
+private struct RememberScroll: ViewModifier {
+    let reading: TaskReadingPosition
+    let page: WorkspaceSelection
+    @State private var position: ScrollPosition
+
+    init(reading: TaskReadingPosition, page: WorkspaceSelection) {
+        self.reading = reading
+        self.page = page
+        _position = State(initialValue: ScrollPosition(y: reading.offsets[page] ?? 0))
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, min(geometry.contentOffset.y, geometry.contentSize.height - geometry.containerSize.height))
+            } action: { _, y in reading.offsets[page] = y }
     }
 }
 
 struct TodayView: View {
     @Environment(\.workspaceComposing) private var composing
     let scope: TaskScope
-    @State private var revealCompleted = false
+    private var revealCompleted: Bool { reading.expandedDay == store.displayedDay }
     @ObservedObject var store: WorkspaceStore
-    let preferredHeight: (CGFloat) -> Void
+    let reading: TaskReadingPosition
     let openTaskHistory: (UUID) -> Void
     @Environment(\.workspaceMode) private var mode
     @State private var taskHeight: CGFloat = 0
@@ -1150,6 +1290,7 @@ struct TodayView: View {
         let library = store.documents
         let doc = library.document(.day(day))
         let current = day == store.today
+        let minimumNotesHeight: CGFloat = mode == .edge && doc.saveError == nil && !doc.needsReview ? 156 : 212
         GeometryReader { viewport in
             let gutter = TaskLayout.inset(viewport.size.width)
             let split = DesktopLayout.split(mode, contentWidth: viewport.size.width)
@@ -1167,28 +1308,29 @@ struct TodayView: View {
                         }
                         if !store.showCompletedToday && scope.completed > 0 {
                             Button(revealCompleted ? tr("Hide completed") : tr("View completed ({0})", scope.completed)) {
-                                revealCompleted.toggle()
+                                reading.expandedDay = revealCompleted ? nil : day
                             }.buttonStyle(.link).font(PadStyle.secondary).padding(.horizontal, PadStyle.rowInset)
                         }
                         PlanMoves(entries: store.dayPlan.moves)
                         if split { allTasks }
                     }
                     .frame(width: split ? min(450, max(268, width * 0.42)) : nil, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measure($0) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { taskHeight = $0 }
                     NotebookPane(library: library, doc: doc, title: tr("Notes")) { focused in
                         if focused { store.editingDay = day }
                         else if store.editingDay == day { store.editingDay = nil }
                     }.id(day)
-                    .frame(height: max(212, viewport.size.height - (split ? 24 : taskHeight + 76)))
+                    .frame(height: max(minimumNotesHeight, viewport.size.height - (split ? 24 : taskHeight + 76)))
                     if !split { allTasks }
                 }
                 .frame(maxWidth: split ? 1240 : TaskLayout.readable, alignment: .leading)
-                .padding(.horizontal, gutter).padding(.vertical, 10)
+                .padding(.horizontal, gutter).padding(.vertical, HeaderMetrics.listTop)
                 .frame(maxWidth: .infinity)
             }
+            .modifier(RememberScroll(reading: reading, page: .today))
         }
-        .onChange(of: day) { revealCompleted = false }
-        .onChange(of: store.showCompletedToday) { revealCompleted = false }
+        .onChange(of: day) { reading.expandedDay = nil }
+        .onChange(of: store.showCompletedToday) { reading.expandedDay = nil }
     }
 
     private var allTasks: some View {
@@ -1202,38 +1344,47 @@ struct TodayView: View {
         }.buttonStyle(PadRowStyle()).foregroundStyle(.secondary)
     }
 
-    private func measure(_ height: CGFloat) {
-        taskHeight = height
-        preferredHeight(min(680, height + 324))
-    }
 }
 
 struct TasksView: View {
     let scope: TaskScope
     @ObservedObject var store: WorkspaceStore
+    let reading: TaskReadingPosition
+    let inboxRequest: Int
     let openTaskHistory: (UUID) -> Void
+    @Environment(\.workspaceMode) private var mode
+
     var body: some View {
-        NativePage {
-            VStack(alignment: .leading, spacing: TaskLayout.sectionSpacing) {
-                TaskSection(title: tr("Today"), tasks: store.todayTasks, store: store, dropToToday: true,
-                            openTaskHistory: openTaskHistory)
-                Divider()
-                TaskSection(title: tr("Inbox"), tasks: store.inboxTasks, store: store, dropToToday: false,
-                            openTaskHistory: openTaskHistory)
-                Divider()
-                if !store.otherPlans.isEmpty {
-                    TaskSection(title: tr("Other dates"), tasks: store.otherPlans, store: store, openTaskHistory: openTaskHistory)
-                    Divider()
+        GeometryReader { proxy in
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: TaskLayout.sectionSpacing) {
+                        TaskSection(title: tr("Today"), tasks: store.todayTasks, store: store,
+                                    dropToToday: true, openTaskHistory: openTaskHistory)
+                        TaskSection(title: tr("Inbox"), tasks: store.inboxTasks, store: store, dropToToday: false,
+                                    openTaskHistory: openTaskHistory)
+                            .id("inbox")
+                        if !store.otherPlans.isEmpty {
+                            TaskSection(title: tr("Other dates"), tasks: store.otherPlans, store: store,
+                                        openTaskHistory: openTaskHistory)
+                        }
+                        if !store.retainedNotes.isEmpty {
+                            TaskSection(title: tr("Notes"), tasks: store.retainedNotes, store: store,
+                                        openTaskHistory: openTaskHistory)
+                        }
+                        if scope.completed > 0 {
+                            TaskSection(title: tr("Completed"), tasks: store.completedTasks, store: store,
+                                        openTaskHistory: openTaskHistory, completed: true, reading: reading)
+                        }
+                    }
+                    .frame(maxWidth: TaskLayout.readable, alignment: .leading)
+                    .padding(.horizontal, TaskLayout.inset(proxy.size.width))
+                    .padding(.top, mode == .edge ? 0 : HeaderMetrics.listTop)
+                    .padding(.bottom, HeaderMetrics.listTop)
+                    .frame(maxWidth: .infinity)
                 }
-                if !store.retainedNotes.isEmpty {
-                    TaskSection(title: tr("Notes"), tasks: store.retainedNotes, store: store, openTaskHistory: openTaskHistory)
-                    Divider()
-                }
-                if scope.completed > 0 {
-                    TaskSection(title: tr("Completed"),
-                                tasks: store.completedTasks,
-                                store: store, openTaskHistory: openTaskHistory, completed: true)
-                }
+                .modifier(RememberScroll(reading: reading, page: .tasks))
+                .onChange(of: inboxRequest) { reader.scrollTo("inbox", anchor: .top) }
             }
         }
     }
@@ -1263,6 +1414,7 @@ private struct WebsiteProgressLine: View {
 }
 
 struct WebWorkspaceView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: WebItem
     @ObservedObject var webContent: WebContent
 
@@ -1272,6 +1424,23 @@ struct WebWorkspaceView: View {
                 WebContainer(webView: webView)
                     .id(ObjectIdentifier(webView))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay {
+                        ZStack {
+                            if webContent.isAwaitingFirstCommit {
+                                PadStyle.surface.overlay {
+                                    HStack(spacing: PadStyle.rowInset) {
+                                        ProgressView().controlSize(.small)
+                                        Text(tr("Opening {0}…", item.name))
+                                            .font(PadStyle.secondary).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    .padding(.horizontal, PadStyle.gutter)
+                                }
+                                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                            }
+                        }
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.09), value: webContent.isAwaitingFirstCommit)
+                        .allowsHitTesting(webContent.isAwaitingFirstCommit)
+                    }
                     .overlay(alignment: .top) {
                         if webContent.isLoading {
                             WebsiteProgressLine(progress: webContent.progress)

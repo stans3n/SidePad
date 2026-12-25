@@ -40,6 +40,10 @@ final class WindowPresentation: ObservableObject {
 
     private let defaults: UserDefaults
     @Published private(set) var mode = WorkspaceMode.edge
+    // A fixed viewport keeps text and WebKit at the final width while the
+    // panel clips the incoming page. The rail and grips follow the real frame.
+    @Published var edgeTarget: CGSize?
+    @Published var webTarget: CGSize?
     @Published var sidebarExpanded: Bool {
         didSet { defaults.set(sidebarExpanded, forKey: Key.sidebar) }
     }

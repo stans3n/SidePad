@@ -9,6 +9,9 @@ enum WindowPlacement: Codable, Equatable {
 struct FloatingWindowState: Codable, Equatable {
     var frame: CGRect
     var screenIdentifier: String?
+    // Older releases only stored a rectangle. Prefer its size when no
+    // per-page preference exists for that legacy window.
+    var page: WorkspacePresentation? = nil
 }
 enum DefaultPage: String, Codable, CaseIterable { case today, lastOpened }
 enum RailWidthPreference: String, Codable, CaseIterable { case minimal, compact, standard }
@@ -17,15 +20,9 @@ enum AutoHidePolicy: Equatable {
     case untilExternalClick
 }
 
-enum WorkspacePresentation {
+enum WorkspacePresentation: String, Codable {
     case today, tasks, threads, web
-
-    var sizingPolicy: WorkspaceSizingPolicy {
-        self == .today ? .contentFitted : .persistentUserSize
-    }
 }
-
-enum WorkspaceSizingPolicy { case contentFitted, persistentUserSize }
 
 enum WorkspaceSelection: Codable, Hashable {
     case today
@@ -156,7 +153,7 @@ final class WorkspaceStore: ObservableObject {
     // from "never changed on this version" (inherit the v4 value).
     private enum Preference: String {
         case side, placement, floatingWindow, webHeightRatio, todayHeightRatio, tasksHeightRatio
-        case tasksSize, threadsSize, threadsHeightRatio, todayWidth, webSize, autoHide, defaultPage
+        case tasksSize, threadsSize, threadsHeightRatio, todayWidth, todayHeight, webSize, autoHide, defaultPage
         case hoverDelay, hideUntilExternalClick, selection, railWidthPreference, showCompletedToday, chatGPTAutoSleep
 
         var key: String { "SidePad.presentation.workspace." + rawValue }
@@ -181,13 +178,20 @@ final class WorkspaceStore: ObservableObject {
     @Published var tasksSize: CGSize? { didSet { write(.tasksSize, tasksSize, oldValue) } }
     @Published var threadsSize: CGSize? { didSet { write(.threadsSize, threadsSize, oldValue) } }
     @Published var threadsHeightRatio: Double? { didSet { write(.threadsHeightRatio, threadsHeightRatio, oldValue) } }
+    @Published var todayHeight: CGFloat? { didSet { write(.todayHeight, todayHeight, oldValue) } }
     @Published var todayWidth: CGFloat? { didSet { write(.todayWidth, todayWidth, oldValue) } }
     @Published var webSize: CGSize? { didSet { write(.webSize, webSize, oldValue) } }
     @Published var autoHide: Bool { didSet { write(.autoHide, autoHide, oldValue) } }
     @Published var defaultPage: DefaultPage { didSet { write(.defaultPage, defaultPage, oldValue) } }
     @Published var hoverDelay: Double { didSet { write(.hoverDelay, hoverDelay, oldValue) } }
     @Published var hideUntilExternalClick: Bool { didSet { write(.hideUntilExternalClick, hideUntilExternalClick, oldValue) } }
-    @Published var selection: WorkspaceSelection { didSet { write(.selection, selection, oldValue) } }
+    let didSelect = PassthroughSubject<WorkspaceSelection, Never>()
+    @Published var selection: WorkspaceSelection {
+        didSet {
+            write(.selection, selection, oldValue)
+            if selection != oldValue { didSelect.send(selection) }
+        }
+    }
     @Published var railWidthPreference: RailWidthPreference { didSet { write(.railWidthPreference, railWidthPreference, oldValue) } }
     @Published var showCompletedToday: Bool { didSet { write(.showCompletedToday, showCompletedToday, oldValue) } }
     @Published var chatGPTAutoSleep: Bool { didSet { write(.chatGPTAutoSleep, chatGPTAutoSleep, oldValue) } }
@@ -209,6 +213,8 @@ final class WorkspaceStore: ObservableObject {
     var defaultCaptureDay: PlanDay { selection == .today ? displayedDay : today }
     var editingDay: PlanDay?
     var draftingDay: PlanDay?
+    // Session only. A navigation can unmount an editor without a blur event.
+    var titleDrafts: [UUID: String] = [:]
 
 
     lazy var documents: DocumentLibrary = {
@@ -258,6 +264,7 @@ final class WorkspaceStore: ObservableObject {
         tasksSize = Preference.tasksSize.read(defaults, fallback: snapshot.tasksSize)
         threadsSize = Preference.threadsSize.read(defaults, fallback: snapshot.threadsSize)
         threadsHeightRatio = Preference.threadsHeightRatio.read(defaults, fallback: snapshot.threadsHeightRatio)
+        todayHeight = Preference.todayHeight.read(defaults, fallback: nil)
         todayWidth = Preference.todayWidth.read(defaults, fallback: snapshot.todayWidth)
         webSize = Preference.webSize.read(defaults, fallback: snapshot.webSize)
         autoHide = Preference.autoHide.read(defaults, fallback: snapshot.autoHide)
@@ -459,20 +466,35 @@ final class WorkspaceStore: ObservableObject {
     }
     func size(for presentation: WorkspacePresentation) -> CGSize? {
         switch presentation {
-        case .today: todayWidth.map { CGSize(width: $0, height: 0) }
+        case .today: todayWidth == nil && todayHeight == nil ? nil
+            : CGSize(width: todayWidth ?? WindowGeometry.todayWidth, height: todayHeight ?? 0)
         case .tasks: tasksSize
         case .threads: threadsSize
         case .web: webSize
         }
     }
+    func rememberResize(width: CGFloat?, height: CGFloat?, for page: WorkspacePresentation) {
+        if page == .today {
+            if let width { todayWidth = width }
+            if let height { todayHeight = height }
+            return
+        }
+        // Use the preferred width before fitting to the current display.
+        // A zero height keeps the automatic height or earlier height ratio.
+        let prior = size(for: page)
+        let defaultWidth = page == .tasks ? todayWidth ?? WindowGeometry.todayWidth : WindowGeometry.dockWidth
+        setSize(CGSize(width: width ?? prior?.width ?? defaultWidth, height: height ?? prior?.height ?? 0), for: page)
+    }
+
     func setSize(_ size: CGSize, for presentation: WorkspacePresentation) {
         guard size.width.isFinite, size.width > 0 else { return }
         if presentation == .today {
             if todayWidth != size.width { todayWidth = size.width }
+            if size.height.isFinite, size.height > 0, todayHeight != size.height { todayHeight = size.height }
             return
         }
         guard size != self.size(for: presentation) else { return }
-        guard size.height.isFinite, size.height > 0 else { return }
+        guard size.height.isFinite, size.height >= 0 else { return }
         switch presentation {
         case .today: break
         case .tasks: tasksSize = size
@@ -536,13 +558,67 @@ final class WorkspaceStore: ObservableObject {
         return commitTasks(tasks + [item])
     }
 
-    func updateTask(_ id: UUID, title: String) {
-        guard !isReadOnly else { return }
+    @discardableResult
+    func updateTask(_ id: UUID, title: String) -> Bool {
+        guard !isReadOnly else { return false }
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        guard !value.isEmpty, let index = tasks.firstIndex(where: { $0.id == id }) else { return false }
         var updated = tasks
         updated[index].title = value
-        commitTasks(updated)
+        return commitTasks(updated)
+    }
+
+    weak var taskUndo: UndoManager?
+    // Undo can vacate a sort order which is still reserved by Redo.
+    private var reservedOrder = -1
+
+    // Only reverse the fields owned by a placement. Never restore an old
+    // collection over newer titles, project links, progress or other tasks.
+    private struct Placement: Equatable {
+        let day: PlanDay?
+        let legacy: Date?
+        let filed: Bool?
+        let moves: [PlanHistory]?
+        let order: Int
+
+        init(_ item: TaskItem) {
+            day = item.planDay
+            legacy = item.todayDate
+            filed = item.filed
+            moves = item.moves
+            order = item.sortOrder
+        }
+
+        func apply(to item: inout TaskItem) {
+            item.planDay = day
+            item.todayDate = legacy
+            item.filed = filed
+            item.moves = moves
+            item.sortOrder = order
+        }
+    }
+
+    @discardableResult
+    private func commitPlacement(_ updated: [TaskItem]) -> Bool {
+        let changes = zip(tasks, updated).compactMap { old, new -> (UUID, Placement, Placement)? in
+            let from = Placement(old), to = Placement(new)
+            return from == to ? nil : (old.id, from, to)
+        }
+        guard commitTasks(updated) else { return false }
+        guard !changes.isEmpty, let taskUndo else { return true }
+        for (_, from, to) in changes {
+            reservedOrder = max(reservedOrder, from.order, to.order)
+        }
+        taskUndo.registerUndo(withTarget: self) { store in
+            var restored = store.tasks
+            let indices = Dictionary(uniqueKeysWithValues: restored.indices.map { (restored[$0].id, $0) })
+            for (id, from, to) in changes {
+                guard let index = indices[id], Placement(restored[index]) == to else { return }
+                from.apply(to: &restored[index])
+            }
+            store.commitPlacement(restored)
+        }
+        return true
     }
 
     func toggleCompleted(_ id: UUID) {
@@ -554,7 +630,15 @@ final class WorkspaceStore: ObservableObject {
         let event = ProgressEvent(summary: item.isCompleted ? "Task completed" : "Task reopened", source: .taskChange,
             taskID: item.id, taskTitle: item.title, taskCompleted: item.isCompleted)
         updated[index].progressEvents = (item.progressEvents ?? []) + [event]
-        do { try replaceTasks(updated); taskError = nil }
+        do {
+            try replaceTasks(updated)
+            taskError = nil
+            let completed = item.isCompleted
+            taskUndo?.registerUndo(withTarget: self) { store in
+                guard store.tasks.first(where: { $0.id == id })?.isCompleted == completed else { return }
+                store.toggleCompleted(id)
+            }
+        }
         catch { taskError = "Task change was not saved: \(error.localizedDescription)" }
     }
 
@@ -571,7 +655,7 @@ final class WorkspaceStore: ObservableObject {
         updated[index].schedule(day)
         updated[index].filed = nil
         updated[index].sortOrder = nextOrder()
-        do { try replaceTasks(updated) } catch { taskError = error.localizedDescription }
+        commitPlacement(updated)
     }
 
     func classify(_ id: UUID, as kind: CaptureKind, retain: Bool = false) throws {
@@ -610,6 +694,10 @@ final class WorkspaceStore: ObservableObject {
     func replaceTasks(_ records: [TaskItem]) throws {
         try Self.validateTasks(records)
         try persist(tasks: records, websites: websites)
+        if !titleDrafts.isEmpty {
+            let ids = Set(records.map(\.id))
+            titleDrafts = titleDrafts.filter { ids.contains($0.key) }
+        }
         tasks = records
     }
 
@@ -718,7 +806,7 @@ final class WorkspaceStore: ObservableObject {
         draggedTaskID = nil
         hoveredTaskSection = nil
         hoveredTaskID = nil
-        return commitTasks(updated)
+        return commitPlacement(updated)
     }
 
     func moveTask(_ id: UUID, by offset: Int) {
@@ -736,7 +824,7 @@ final class WorkspaceStore: ObservableObject {
             var updated = tasks
             updated[first].sortOrder = tasks[second].sortOrder
             updated[second].sortOrder = tasks[first].sortOrder
-            commitTasks(updated)
+            commitPlacement(updated)
         }
     }
 
@@ -766,5 +854,5 @@ final class WorkspaceStore: ObservableObject {
         return true
     }
 
-    private func nextOrder() -> Int { (tasks.map(\.sortOrder).max() ?? -1) + 1 }
+    private func nextOrder() -> Int { max(reservedOrder, tasks.lazy.map(\.sortOrder).max() ?? -1) + 1 }
 }

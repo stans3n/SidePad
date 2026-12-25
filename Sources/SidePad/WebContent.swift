@@ -18,7 +18,15 @@ final class ClickableWebView: WKWebView {
         if !siteSelected, window?.isVisible == true { CATransaction.flush() }
     }
 
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // Hidden views are excluded from hit testing, but AppKit can still try
+    // to restore one directly without consulting acceptsFirstResponder.
+    override var acceptsFirstResponder: Bool {
+        !isHiddenOrHasHiddenAncestor && super.acceptsFirstResponder
+    }
+    override func becomeFirstResponder() -> Bool {
+        !isHiddenOrHasHiddenAncestor && super.becomeFirstResponder()
+    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { !isHiddenOrHasHiddenAncestor }
 }
 
 /// Progress updates invalidate just the two-point overlay, never the workspace.
@@ -33,10 +41,12 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     static let initialURL = URL(string: "https://chatgpt.com/")!
 
     @MainActor private final class Page {
+        enum FirstDocument { case empty, presenting, ready }
         let id: UUID
         let siteURL: URL
         let view: ClickableWebView
         var navigation: WKNavigation?
+        var firstDocument = FirstDocument.empty
         var failedURL: URL?
         var error: String?
         var loading = false
@@ -49,7 +59,12 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
             view.autoresizingMask = [.width, .height]
         }
 
+        func finishPresentation() {
+            if firstDocument == .presenting { firstDocument = .ready }
+        }
+
         func discard() {
+            finishPresentation()
             view.siteSelected = false
             observations.removeAll()
             view.navigationDelegate = nil
@@ -60,7 +75,8 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     @Published private var current: Page?
     private var recent: Page?
-    private var showingWebsite: Bool { current?.view.siteSelected == true }
+    private var siteSelected: Bool { current?.view.siteSelected == true }
+    private var showingWebsite: Bool { siteSelected && current?.view.isHiddenOrHasHiddenAncestor == false }
     private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     var webView: ClickableWebView? { current?.view }
     var activeID: UUID? { current?.id }
@@ -70,6 +86,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     @Published private(set) var canGoForward = false
     @Published private(set) var loadError: String?
     @Published private(set) var isLoading = false
+    @Published private(set) var isAwaitingFirstCommit = false
     private(set) var restorationURLs: [UUID: URL] = [:]
     let progress = WebLoadProgress()
     let icons: FaviconStore
@@ -103,7 +120,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     func releaseInactivePages() {
         if let id = recent?.id { sleep(id) }
-        if !showingWebsite, let id = activeID { sleep(id) }
+        if !siteSelected, let id = activeID { sleep(id) }
     }
 
     func sleep(_ id: UUID) {
@@ -193,6 +210,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     func load(_ url: URL) {
         guard let page = current else { return }
+        page.finishPresentation()
         page.error = nil
         page.failedURL = nil
         page.loading = false
@@ -235,6 +253,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         page.view.reload()
     }
     func stop() {
+        current?.finishPresentation()
         current?.navigation = nil
         current?.loading = false
         webView?.stopLoading()
@@ -247,7 +266,15 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
         return nil
     }
 
+    private func syncFirstDocument() {
+        // load() returns a navigation before didStart arrives.
+        let waiting = current?.firstDocument == .presenting ||
+            (current?.firstDocument == .empty && current?.navigation != nil)
+        if isAwaitingFirstCommit != waiting { isAwaitingFirstCommit = waiting }
+    }
+
     private func syncControls() {
+        syncFirstDocument()
         let loading = current?.loading == true
         if loading { progress.generation &+= 1 }
         progress.fraction = loading ? (webView?.estimatedProgress ?? 0) : 0
@@ -265,6 +292,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard let page = page(for: webView) else { return }
+        page.finishPresentation()
         page.navigation = navigation
         page.error = nil
         page.failedURL = nil
@@ -273,12 +301,28 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let page = page(for: webView), navigation === page.navigation else { return }
+        if page.firstDocument == .empty { page.firstDocument = .ready }
         page.loading = false
         page.navigation = nil
         if page === current { syncControls() }
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        guard webView === self.webView, navigation === current?.navigation else { return }
+        guard let page = page(for: webView), let navigation, navigation === page.navigation else { return }
+        if page.firstDocument == .empty {
+            // WebKit can commit and finish before the first layer reaches
+            // the screen. Keep the indicator for a few frames on cold opens
+            // only. Each Page can enter .presenting once, never on return.
+            page.firstDocument = page === current && showingWebsite ? .presenting : .ready
+            if page.firstDocument == .presenting {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { [weak self, weak page] in
+                    guard let self, let page, page.firstDocument == .presenting else { return }
+                    page.finishPresentation()
+                    if page === self.current { self.syncFirstDocument() }
+                }
+            }
+        }
+        guard page === current else { return }
+        syncFirstDocument()
         updateNavigation(webView)
     }
 
@@ -313,6 +357,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     private func handleFailure(_ view: WKWebView, _ request: WKNavigation?, _ error: NSError) {
         guard let page = page(for: view), request === page.navigation else { return }
+        page.finishPresentation()
         page.loading = false
         page.navigation = nil
         defer { if page === current { syncControls() } }
@@ -335,7 +380,7 @@ final class WebContent: NSObject, ObservableObject, WKNavigationDelegate, WKUIDe
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard let page = page(for: webView) else { return }
-        if page !== current || !showingWebsite { sleep(page.id); return }
+        if page !== current || !siteSelected { sleep(page.id); return }
         webView.reload()
     }
 }
