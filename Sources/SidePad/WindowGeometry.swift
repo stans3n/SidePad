@@ -2,12 +2,12 @@ import AppKit
 
 enum WindowGeometry {
     static let dockWidth: CGFloat = 480
+    static let defaultDockHeight: CGFloat = 800
     static let todayWidth: CGFloat = 390
     static let compactHeight: CGFloat = 450
     // Leave room for the fixed controls, grip and at least one scrollable item.
     static let todayMinimumHeight: CGFloat = 240
     static let todaySafetyMargin: CGFloat = 12
-    static let defaultWebHeightRatio: CGFloat = 0.80
     static let minimumWebHeightRatio: CGFloat = 0.40
     static let maximumWebHeightRatio: CGFloat = 0.92
     static let detachThreshold: CGFloat = 64
@@ -29,7 +29,7 @@ enum WindowGeometry {
     static func dockedFrame(usable: NSRect, edge: DockEdge, presentation: WorkspacePresentation,
                             heightRatio: Double? = nil, anchorY: CGFloat? = nil,
                             savedSize: CGSize? = nil, todayHeight: CGFloat? = nil) -> NSRect {
-        let preferredWidth = savedSize?.width ?? (presentation == .today || presentation == .tasks ? todayWidth : dockWidth)
+        let preferredWidth = savedSize?.width ?? (presentation == .today ? todayWidth : dockWidth)
         let width = min(usable.width, max(min(280, usable.width), preferredWidth))
         let height: CGFloat
         let manualHeight = savedSize.flatMap { $0.height > 0 ? $0.height : nil }
@@ -40,16 +40,21 @@ enum WindowGeometry {
             } else {
                 height = fittedTodayHeight(todayHeight ?? compactHeight, usable: usable)
             }
-        case .tasks:
-            height = manualHeight ?? heightRatio.map { usable.height * CGFloat($0) }
-                ?? min(usable.height, min(680, max(520, usable.height * 0.66)))
-        case .threads:
-            height = manualHeight ?? heightRatio.map { usable.height * CGFloat($0) }
-                ?? min(usable.height, min(760, max(560, usable.height * 0.75)))
-        case .web:
-            let ratio = min(maximumWebHeightRatio, max(minimumWebHeightRatio,
-                CGFloat(heightRatio ?? Double(defaultWebHeightRatio))))
-            height = manualHeight ?? min(usable.height, max(min(320, usable.height), usable.height * ratio))
+        case .tasks, .threads, .web:
+            if let manualHeight {
+                height = manualHeight
+            } else if let heightRatio {
+                // Respect older per-page ratios, including the Web bounds.
+                if presentation == .web {
+                    let ratio = min(maximumWebHeightRatio, max(minimumWebHeightRatio, CGFloat(heightRatio)))
+                    height = max(320, usable.height * ratio)
+                } else {
+                    height = usable.height * CGFloat(heightRatio)
+                }
+            } else {
+                // One default for all full pages, even on a tall portrait screen.
+                height = min(defaultDockHeight, max(320, usable.height * 0.8))
+            }
         }
         let preferredHeight = manualHeight == nil ? height.rounded(.up) : height
         let boundedHeight = min(usable.height, presentation == .today ? preferredHeight : max(280, preferredHeight))

@@ -482,8 +482,8 @@ final class WorkspaceStore: ObservableObject {
         // Use the preferred width before fitting to the current display.
         // A zero height keeps the automatic height or earlier height ratio.
         let prior = size(for: page)
-        let defaultWidth = page == .tasks ? todayWidth ?? WindowGeometry.todayWidth : WindowGeometry.dockWidth
-        setSize(CGSize(width: width ?? prior?.width ?? defaultWidth, height: height ?? prior?.height ?? 0), for: page)
+        setSize(CGSize(width: width ?? prior?.width ?? WindowGeometry.dockWidth,
+                       height: height ?? prior?.height ?? 0), for: page)
     }
 
     func setSize(_ size: CGSize, for presentation: WorkspacePresentation) {

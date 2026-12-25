@@ -451,13 +451,8 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     private func dockedFrame(on screen: NSScreen, edge: DockEdge, anchorY: CGFloat?) -> NSRect {
         let page = store.selection.presentation
-        var frame = WindowGeometry.dockedFrame(usable: screen.visibleFrame, edge: edge, presentation: page,
+        return WindowGeometry.dockedFrame(usable: screen.visibleFrame, edge: edge, presentation: page,
             heightRatio: store.heightRatio(for: page), anchorY: anchorY, savedSize: store.size(for: page))
-        if page == .tasks, store.tasksSize == nil, let width = store.todayWidth {
-            frame.size.width = min(screen.visibleFrame.width, max(280, width))
-            if edge == .right { frame.origin.x = screen.visibleFrame.maxX - frame.width }
-        }
-        return frame
     }
 
     private func configureDocked(on screen: NSScreen, animated: Bool = false,

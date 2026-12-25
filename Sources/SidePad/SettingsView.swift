@@ -98,13 +98,23 @@ struct SettingsView: View {
                     }
                 }
             }
-            Section(tr("Websites")) {
-                SettingsRow(title: tr("Website window size")) {
-                    Button(tr("Restore Defaults")) { store.webSize = nil; store.webHeightRatio = nil }
-                        .buttonStyle(.bordered)
-                        .disabled(store.webHeightRatio == nil && store.webSize == nil)
-                }
+            Section(tr("Edge panel sizes")) {
+                sizeRow(tr("Tasks"), size: $store.tasksSize, ratio: $store.tasksHeightRatio)
+                sizeRow(tr("Projects"), size: $store.threadsSize, ratio: $store.threadsHeightRatio)
+                sizeRow(tr("Websites"), size: $store.webSize, ratio: $store.webHeightRatio)
             }
+        }
+    }
+
+    private func sizeRow(_ title: String, size: Binding<CGSize?>, ratio: Binding<Double?>) -> some View {
+        SettingsRow(title: title) {
+            Button(tr("Restore Defaults")) {
+                size.wrappedValue = nil
+                ratio.wrappedValue = nil
+            }
+            .buttonStyle(.bordered)
+            .disabled(size.wrappedValue == nil && ratio.wrappedValue == nil)
+            .accessibilityLabel(tr("Restore default size for {0}", title))
         }
     }
 }

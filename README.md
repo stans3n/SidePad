@@ -1,6 +1,6 @@
 # SidePad
 
-**0.9.0** · macOS 26+ · English & 简体中文 · [MIT](LICENSE)
+**0.9.1** · macOS 26+ · English & 简体中文 · [MIT](LICENSE)
 
 [English](#english) · [简体中文](#简体中文) · [Keyboard shortcuts / 快捷键](#shortcuts)
 
@@ -32,7 +32,9 @@ Finder will select **SidePad.app**. Drag it to **Applications**, then open it fr
 3. Press **⌥⌘E** to keep the agenda beside your meeting window. Right-click the menu bar icon to choose **Dock to Left** or **Dock to Right**. Choose **Pin** to keep the panel visible or **Auto Hide** to let it slide away.
 4. For a follow-up without a date, press **⌘N** and choose **Inbox** under **Place in**. In **Tasks**, drag it from **Inbox** to **Today** when you're ready to work on it.
 
-The edge panel remembers each page’s size after you drag its edge. Today and Tasks start at the same width. In Tasks, use **Inbox** in the header to jump to unscheduled items. Use **⌘Z** to undo a completion or move. The navigation rail sits on the left when docked right and on the right when docked left.
+Tasks, Projects and Websites start at the same panel size. Drag the edge to resize one of them. SidePad remembers each size when you reopen the panel. To reset a section, go to **Settings → General → Edge panel sizes**. Today keeps its own compact size. The navigation rail sits on the left when docked right and on the right when docked left.
+
+In Tasks, use **Inbox** in the header to jump to unscheduled items. Use **⌘Z** to undo a completion or move.
 
 ### Pick up a project later
 
@@ -72,7 +74,9 @@ open -R .build/SidePad.app
 3. 按 **⌥⌘E**，把议程放在会议窗口旁。右键点按菜单栏图标，选择**停靠在左侧**或**停靠在右侧**。选择**固定**可让面板保持可见，也可以开启**自动隐藏**。
 4. 会后有暂时定不下日期的事项，按 **⌘N**，在“添加到”中选择**收件箱**。准备开始时，打开**任务**，把它从**收件箱**拖到**今天**。
 
-贴边时，今天和任务默认同宽。拖动边缘调整大小后，SidePad 会分别记住各栏目的尺寸。在任务页点击顶部的**收件箱**可直达未排期事项，按 **⌘Z** 可撤销完成或移动操作。导航栏始终朝向屏幕内侧，右侧呼出时在面板左边，左侧呼出时在面板右边。
+贴边时，任务、项目和网站默认使用相同的宽高。拖动边缘调整大小后，下次呼出时会恢复该栏目的尺寸。可在**设置 → 通用 → 贴边面板尺寸**中单独恢复默认值。今天保留独立的紧凑尺寸。导航栏始终朝向屏幕内侧，右侧呼出时在面板左边，左侧呼出时在面板右边。
+
+在任务页点击顶部的**收件箱**可直达未排期事项，按 **⌘Z** 可撤销完成或移动操作。
 
 ### 继续上次的项目
 
